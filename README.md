@@ -1,50 +1,61 @@
 # Cross-Hospital External Validation of Heart Disease Prediction
 
-Does a heart disease prediction model trained on patients from a single hospital (**Cleveland**, $n=303$) still generalize when evaluated on three independent hospitals (**Hungary** $n=294$, **Switzerland** $n=123$, **Long Beach VA** $n=200$)?
+I trained heart disease models on one hospital (Cleveland, 303 patients) and tested them unchanged on three others (Hungary, Switzerland, Long Beach VA). The models still ranked patients well in Hungary but less well in Switzerland and VA, and the standard 13-feature models underestimated risk at all three. Dropping three tests that the other hospitals rarely recorded changed ranking little; it mainly raised predicted risk, which traded specificity for sensitivity.
 
-Most tutorials using the public [UCI Heart Disease dataset](https://archive.ics.uci.edu/dataset/45/heart+disease) train and test exclusively on the 303 Cleveland patients and ignore the remaining 617 patients from three other clinical sites. This project implements a **pre-specified, leakage-free validation pipeline** to test cross-hospital transportability and diagnose **missingness shift**, **covariate shift**, and **prevalence/calibration shift**.
+![Shift diagnostics](results/figures/fig3_shift_diagnostics.png)
 
-> **Full Technical Report (1–2 pages):** Read [`report/report.md`](report/report.md) for the complete methods, shift diagnostics, limitations, and clinical ML takeaways.
+*Left: `ca` and `thal`, among the most important tests in Cleveland, and `slope` (moderate importance) are mostly missing elsewhere (orange). Right: mean predicted risk (markers, 95% CI) against observed prevalence (black bars) per hospital.*
 
----
+## What I found
 
-## Project Status
+- **Inside Cleveland, the full 13-feature model ranks patients better.** ROC-AUC 0.911–0.913 for `Full-13` vs. 0.867–0.878 for `Core-10` (without `ca`, `thal`, `slope`); the paired CIs exclude 0.
+- **At the other hospitals, both feature sets rank patients about equally well.** ROC-AUC is 0.878–0.898 in Hungary, 0.746–0.786 in Switzerland and 0.698–0.743 in VA. Only one of six paired differences has a CI excluding 0: VA logistic regression, +0.041 (0.009 to 0.075) for `Core-10`.
+- **The 13-feature models underestimate risk outside Cleveland.** In VA, `Full-13` logistic regression predicts a mean risk of 0.443 where 0.745 of patients have disease. Hiding `ca`, `thal` and `slope` inside Cleveland lowers mean predicted risk from 0.461 to 0.304. This is consistent with the pipeline filling in low-risk Cleveland values for missing tests.
+- **`Core-10` trades specificity for sensitivity.** In VA (logistic regression), sensitivity rises from 0.510 to 0.852 and specificity falls from 0.784 to 0.451. With similar ROC-AUC, this reflects a shift in mean predicted risk across the fixed 0.5 threshold, not better ranking.
+- **Switzerland says little about specificity or calibration.** Only 8 of 123 patients are non-diseased. `Full-13` logistic regression specificity is 7/8 = 0.875 (exact 95% CI 0.473–0.997). Calling everyone diseased gives 93.5% accuracy, more than any model.
 
-- [x] **Step 0:** Pre-specified experimental protocol locked in [`MASTERPLAN.md`](MASTERPLAN.md)
-- [x] **Step 1:** Data download & four-hospital cohort/missingness audit ([`src/01_audit_data.py`](src/01_audit_data.py))
-- [x] **Step 2:** Internal 5-fold cross-validation & frozen model training on Cleveland ([`src/02_train_internal.py`](src/02_train_internal.py))
-- [x] **Step 3:** External validation across Hungary, Switzerland & Long Beach VA + shift diagnostics & 3 figures ([`src/03_evaluate_external.py`](src/03_evaluate_external.py))
-- [x] **Step 4:** Concise 1–2 page technical report ([`report/report.md`](report/report.md)) & deterministic end-to-end verification
-- [ ] **Step 5:** Independent Devil's Advocate / QA audit & final polish
-
----
-
-## Headline Findings
-
-1. **Internal Cleveland superiority disappears across hospitals:** Inside Cleveland (5-fold CV), the standard `Full-13` tutorial models lead `Core-10` by **+0.032 to +0.046 ROC-AUC** (`0.911–0.913` vs. `0.867–0.878`). Outside Cleveland, `Full-13` loses this advantage and suffers a sharp collapse in sensitivity (`0.470–0.574` in Switzerland and Long Beach VA).
-2. **Why `Full-13` breaks externally (Missingness Shift):** `Full-13` relies heavily on three tests—`ca`, `thal`, and `slope`—that are missing in **98.4%**, **78.4%**, and **50.1%** of external patients. Because Cleveland's training median (`ca = 0`), mode (`thal = 3`), and mode (`slope = 1`) correspond to *healthy* findings, imputing unavailable external tests systematically pushes `Full-13` toward false negatives.
-3. **Portable `Core-10` improves reliability externally:** Dropping `ca`, `thal`, and `slope` surpasses `Full-13` on ROC-AUC in Switzerland and Long Beach VA while substantially improving pooled external **Balanced Accuracy** (`0.774–0.782` vs. `0.720–0.738`), **Sensitivity** (`0.746–0.808` vs. `0.505–0.573`), and **Brier Score** (`0.151–0.158` vs. `0.208–0.209`).
-4. **Prevalence shift breaks calibration and makes accuracy misleading:** Frozen Cleveland models (trained at 45.9% prevalence) severely under-predict risk in high-prevalence hospitals (Switzerland 93.5%, Long Beach VA 74.5%). Predicting "disease for everyone" achieves **93.5% accuracy** in Switzerland—higher than every model's thresholded accuracy (`52.0%–75.6%`)—demonstrating why ROC-AUC, Balanced Accuracy, Sensitivity/Specificity, and Brier Score are essential.
-5. **Data hygiene matters:** Leaving biologically impossible zeros (`chol == 0` in 100.0% of Switzerland and 24.5% of Long Beach VA) uncleaned shifts Logistic Regression probabilities by `0.161–0.183` on average in Switzerland and worsens its Brier Score by `+0.128` to `+0.149`.
+The full write-up is in [`report/report.md`](report/report.md) (about 2 pages).
 
 ---
 
-## Visual Summary
+## Background
 
-### Figure 1: Four-Hospital Missingness & Prevalence Audit
-![Four-Hospital Cohort Audit](results/figures/fig1_cohort_audit.png)
+Most tutorials on the [UCI Heart Disease data](https://archive.ics.uci.edu/dataset/45/heart+disease) use only the 303 Cleveland patients. The archive holds three more sites with the same 13 features. Detrano et al. (1989) already applied a Cleveland-derived algorithm to patients from Budapest, Zurich/Basel and Long Beach. This project revisits that transportability question with modern reporting: paired model comparisons, calibration intercept and slope, and a missingness audit.
 
-### Figure 2: Internal CV vs. External Cross-Hospital Performance (95% Bootstrap CIs)
-![External Validation Performance](results/figures/fig2_external_performance.png)
+## Project status
 
-### Figure 3: Feature Reliance on Unavailable Tests & Calibration Shift
-![Shift Diagnostics](results/figures/fig3_shift_diagnostics.png)
+- [x] **Step 0:** Protocol written and committed in [`MASTERPLAN.md`](MASTERPLAN.md) (German; English translation in [`MASTERPLAN_EN.md`](MASTERPLAN_EN.md))
+- [x] **Step 1:** Four-hospital cohort and missingness audit ([`src/01_audit_data.py`](src/01_audit_data.py))
+- [x] **Step 2:** Internal 5-fold CV and final model training on Cleveland ([`src/02_train_internal.py`](src/02_train_internal.py))
+- [x] **Step 3:** External validation and shift diagnostics ([`src/03_evaluate_external.py`](src/03_evaluate_external.py), figures in [`src/figures.py`](src/figures.py))
+- [x] **Step 4:** Technical report ([`report/report.md`](report/report.md))
+- [x] **Step 5:** Independent review and corrections, including post-hoc checks ([`src/04_posthoc_checks.py`](src/04_posthoc_checks.py))
 
----
+## Pre-specified design
 
-## Unified Validation Results (Internal 5-Fold CV & External Hospitals)
+The protocol was written after a descriptive look at all four files (counts, prevalence, missingness) and before any model was fitted. It was committed in `f9638ce`. `Core-10` is defined by feature availability, which would be known at deployment. Deviations and post-hoc additions are listed in section 6 of the protocol.
 
-All external evaluations use **frozen Cleveland-trained pipelines** (fixed threshold `0.50`, no retraining, no recalibration) with **1,000-sample stratified bootstrap 95% CIs** (`random_state=42`):
+- **Outcome:** angiographic heart disease (`num > 0`) vs. none (`num == 0`).
+- **Data hygiene:** `?` and impossible zeros (`chol == 0`, `trestbps == 0`) are coded as missing. Imputation, scaling and one-hot encoding are fitted on Cleveland training data only, inside a `scikit-learn` `Pipeline`.
+- **2 × 2 design:** `Full-13` (all 13 features) vs. `Core-10` (without `ca`, `thal`, `slope`), each with L2 logistic regression and a depth-limited random forest (`random_state=42`).
+- **Evaluation:** models refitted on all of Cleveland and applied unchanged (fixed threshold 0.5, no recalibration). ROC-AUC is primary; also balanced accuracy, sensitivity, specificity, PR-AUC, Brier score, mean predicted risk vs. observed prevalence, and accuracy next to the majority-class baseline. 95% CIs come from a 1000× outcome-stratified bootstrap.
+
+## Figures
+
+**Figure 1. Missingness and prevalence by hospital.** (A) Share of missing values per feature after recoding `?` and impossible zeros; the `Full-13`-only features are below the orange line. (B) Observed prevalence (grey bars) against Cleveland's training prevalence (dashed line).
+
+![Cohort audit](results/figures/fig1_cohort_audit.png)
+
+**Figure 2. Internal vs. external performance.** (A) ROC-AUC and (B) balanced accuracy at 0.5, with 95% bootstrap CIs, per model and hospital. Markers are dodged within a hospital; hospitals are not joined.
+
+![External performance](results/figures/fig2_external_performance.png)
+
+## Results
+
+<details>
+<summary>Full results table (internal CV and the three external hospitals)</summary>
+
+Frozen Cleveland-trained pipelines, threshold 0.50, 1000× outcome-stratified bootstrap 95% CIs. External Pooled rows are descriptive only: the pool is 48% Hungary.
 
 | Cohort | N | Model | ROC-AUC (95% CI) | Balanced Acc (95% CI) | Sensitivity (95% CI) | Specificity (95% CI) | Brier Score (95% CI) | Mean Pred vs Obs Prev (Gap) | Accuracy (Maj. Base) |
 | --- | ---: | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -64,68 +75,78 @@ All external evaluations use **frozen Cleveland-trained pipelines** (fixed thres
 | Long Beach VA | 200 | Full-13 + RF | 0.729 (0.647–0.806) | 0.666 (0.604–0.726) | 0.470 (0.396–0.550) | 0.863 (0.765–0.941) | 0.276 (0.252–0.303) | 0.423 vs 0.745 (-0.322) | 0.570 (0.745) |
 | Long Beach VA | 200 | Core-10 + LogReg | 0.739 (0.655–0.814) | 0.652 (0.580–0.721) | 0.852 (0.792–0.906) | 0.451 (0.314–0.588) | 0.172 (0.143–0.202) | 0.714 vs 0.745 (-0.031) | 0.750 (0.745) |
 | Long Beach VA | 200 | Core-10 + RF | 0.743 (0.665–0.816) | 0.670 (0.589–0.742) | 0.792 (0.725–0.859) | 0.549 (0.412–0.686) | 0.183 (0.160–0.208) | 0.615 vs 0.745 (-0.130) | 0.730 (0.745) |
-| **External Pooled** | **617** | **Full-13 + LogReg** | 0.843 (0.812–0.873) | 0.738 (0.710–0.770) | 0.573 (0.524–0.624) | 0.903 (0.866–0.939) | 0.209 (0.188–0.229) | 0.396 vs 0.600 (-0.204) | 0.705 (0.600) |
-| **External Pooled** | **617** | **Full-13 + RF** | 0.869 (0.839–0.897) | 0.720 (0.693–0.749) | 0.505 (0.457–0.554) | 0.935 (0.903–0.964) | 0.208 (0.195–0.223) | 0.375 vs 0.600 (-0.225) | 0.677 (0.600) |
-| **External Pooled** | **617** | **Core-10 + LogReg** | 0.855 (0.824–0.885) | 0.774 (0.742–0.808) | 0.808 (0.768–0.849) | 0.741 (0.688–0.794) | 0.151 (0.132–0.169) | 0.573 vs 0.600 (-0.026) | 0.781 (0.600) |
-| **External Pooled** | **617** | **Core-10 + RF** | 0.861 (0.831–0.892) | 0.782 (0.751–0.812) | 0.746 (0.705–0.789) | 0.818 (0.769–0.862) | 0.158 (0.143–0.170) | 0.519 vs 0.600 (-0.081) | 0.775 (0.600) |
+| External Pooled (descriptive) | 617 | Full-13 + LogReg | 0.843 (0.812–0.873) | 0.738 (0.710–0.770) | 0.573 (0.524–0.624) | 0.903 (0.866–0.939) | 0.209 (0.188–0.229) | 0.396 vs 0.600 (-0.204) | 0.705 (0.600) |
+| External Pooled (descriptive) | 617 | Full-13 + RF | 0.869 (0.839–0.897) | 0.720 (0.693–0.749) | 0.505 (0.457–0.554) | 0.935 (0.903–0.964) | 0.208 (0.195–0.223) | 0.375 vs 0.600 (-0.225) | 0.677 (0.600) |
+| External Pooled (descriptive) | 617 | Core-10 + LogReg | 0.855 (0.824–0.885) | 0.774 (0.742–0.808) | 0.808 (0.768–0.849) | 0.741 (0.688–0.794) | 0.151 (0.132–0.169) | 0.573 vs 0.600 (-0.026) | 0.781 (0.600) |
+| External Pooled (descriptive) | 617 | Core-10 + RF | 0.861 (0.831–0.892) | 0.782 (0.751–0.812) | 0.746 (0.705–0.789) | 0.818 (0.769–0.862) | 0.158 (0.143–0.170) | 0.519 vs 0.600 (-0.081) | 0.775 (0.600) |
 
-Full tables (including PR-AUC, covariate Standardized Mean Differences, feature reliance, and the `chol == 0` diagnostic sensitivity check) are saved in [`results/tables/`](results/tables/).
+Brier score depends on prevalence, so compare it within a hospital, not across hospitals. The source is [`results/tables/external_validation_metrics.csv`](results/tables/external_validation_metrics.csv); PR-AUC, covariate shift, feature reliance and the `chol == 0` sensitivity check are in the same folder.
 
----
+</details>
 
-## Pre-Specified Experimental Design
+## Post-hoc checks (added after independent review)
 
-All modeling choices were locked in [`MASTERPLAN.md`](MASTERPLAN.md) prior to running any model:
+These were not pre-specified and are exploratory. Details and tables are in section 4 of the [report](report/report.md).
 
-- **Target:** Binary angiographic heart disease (`num == 0` vs. `num > 0`).
-- **Data Hygiene (Zero Leakage):**
-  - `?` entries and biologically impossible zeros (`chol == 0`, `trestbps == 0`) are coded as missing (`NaN`).
-  - All preprocessing (median/mode imputation, standardization, one-hot encoding) is fit **strictly on Cleveland training data** inside a `scikit-learn` `Pipeline`.
-- **Core Comparison (2 × 2 Design):**
-  - **Feature sets:** `Full-13` (standard tutorial features) vs. `Core-10` (portable subset excluding `ca`, `thal`, and `slope`).
-  - **Models:** L2-regularized Logistic Regression vs. depth-constrained Random Forest (`random_state=42`).
-- **Evaluation Metrics:** ROC-AUC (primary), PR-AUC, Balanced Accuracy, Sensitivity, Specificity, Brier Score, predicted risk vs. observed prevalence, and Accuracy strictly alongside the majority-class baseline, with 1,000-sample stratified bootstrap 95% CIs.
+- **Paired ΔAUC (`Core-10` minus `Full-13`):** CIs exclude 0 inside Cleveland (−0.032 LR, −0.046 RF) and for VA LR (+0.041). All other external differences have CIs including 0.
+- **Calibration intercept and slope:** `Full-13` logistic regression under-predicts at all external hospitals (intercept 0.53 in Hungary, 2.04 in VA, 3.53 in Switzerland). `Core-10` logistic regression has intercept 0.24 in VA (CI −0.01 to 0.48) and over-predicts in Hungary (−0.53). Random forest slopes are above 1 even inside Cleveland (1.46–1.64), so its predictions are compressed toward the middle.
+- **Masking test:** hiding `ca`, `thal` and `slope` in the Cleveland validation folds lowers logistic regression mean predicted risk from 0.461 to 0.304 and sensitivity from 0.791 to 0.496, while specificity rises from 0.896 to 0.945. This supports the imputation explanation but does not prove it.
+- **Exact CIs:** Clopper-Pearson intervals for sensitivity and specificity, mainly for the 8 non-diseased Swiss patients.
+- **Chest-pain type:** asymptomatic share is 47.5% in Cleveland, 41.8% in Hungary, 79.7% in Switzerland and 65.5% in VA. This was listed in the protocol but missing from the original shift table.
 
----
+## Limitations
+
+- The outcome-stratified bootstrap fixes observed prevalence, which makes CIs for Brier, accuracy, PR-AUC, the calibration gap and the calibration intercept too narrow. CIs also ignore training variability (n=303), and internal CV CIs resample out-of-fold predictions without refitting.
+- Switzerland has only 8 non-diseased patients, so its specificity and calibration are uninformative. Its PR-AUC (about 0.97) is high mainly because prevalence is 93.5%.
+- Single imputation ignores imputation uncertainty. `Core-10` still imputes Cleveland values, e.g. `chol` for all Swiss patients and 26.5%–28.5% of several features in VA.
+- These are 1980s angiography referral cohorts, mostly men.
 
 ## Reproduction
 
+Requires Python 3.12 (noted at the top of `requirements.txt`; versions are pinned exactly).
+
 ```bash
-pip install -r requirements.txt
-python3 src/01_audit_data.py
-python3 src/02_train_internal.py
-python3 src/03_evaluate_external.py
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt && ./run_all.sh
 ```
 
-Running all three scripts sequentially reproduces all tables in `results/tables/` deterministically (verified bit-identical) and regenerates all three 300 DPI figures in `results/figures/`.
+`run_all.sh` runs four steps in order. Steps 01–03 are the pre-specified analysis: audit, internal CV and training, external validation with figures. Step 04 (`src/04_posthoc_checks.py`) adds the post-hoc checks and writes `results/tables/posthoc_*.csv`.
 
----
+The pipeline is deterministic on a given machine. All reported (rounded) numbers were identical on the machines tested. Raw CSV values can differ between machines from about the 13th decimal place (about 3e-13), because floating-point maths libraries differ.
 
-## Repository Structure
+## Repository structure
 
 ```text
 Heart-Disease-Prediction/
-├── MASTERPLAN.md                 # Locked pre-specified protocol
-├── README.md                     # Project overview, visual summary & results
-├── requirements.txt              # Minimal reproducible Python dependencies
-├── data/raw/                     # UCI Heart Disease 4-hospital raw files + provenance
+├── MASTERPLAN.md                 # Protocol (German, authoritative), incl. section 6 on deviations
+├── MASTERPLAN_EN.md              # English translation of the protocol
+├── README.md
+├── LICENSE                       # MIT licence for the code
+├── requirements.txt              # Exact package versions (Python 3.12)
+├── run_all.sh                    # Runs steps 01-04 in order
+├── data/raw/                     # UCI files for the four hospitals + provenance
 ├── src/
-│   ├── common.py                 # Shared schema, feature sets, and cohort loader
-│   ├── metrics.py                # Unified metrics and stratified bootstrap CIs
-│   ├── 01_audit_data.py          # Cohort, missingness, impossible-zero & covariate audit
-│   ├── 02_train_internal.py      # Internal 5-fold CV & frozen Cleveland model training
-│   └── 03_evaluate_external.py   # External validation, shift diagnostics & 3 figures
+│   ├── common.py                 # Shared schema, feature sets and cohort loader
+│   ├── metrics.py                # Metrics and stratified bootstrap CIs
+│   ├── 01_audit_data.py          # Cohort, missingness, impossible-zero and covariate audit
+│   ├── 02_train_internal.py      # Internal 5-fold CV and final Cleveland models
+│   ├── 03_evaluate_external.py   # External validation and shift diagnostics
+│   ├── figures.py                # The three figures
+│   └── 04_posthoc_checks.py      # Post-hoc checks (not pre-specified)
 ├── results/
-│   ├── models/                   # Frozen Cleveland-trained pipelines (gitignored)
-│   ├── tables/                   # Reproducible CSV/Markdown audit & evaluation tables
-│   └── figures/                  # Publication-ready 300 DPI diagnostic figures
+│   ├── models/                   # Frozen Cleveland pipelines (gitignored)
+│   ├── tables/                   # CSV/Markdown tables, incl. posthoc_*.csv
+│   └── figures/                  # Figures 1-3 (300 DPI)
 └── report/
-    └── report.md                 # 1–2 page publication-style technical report
+    └── report.md                 # About 2-page technical report
 ```
 
----
+## Licence and data
 
-## Data Source & Attribution
+- **Code:** MIT licence, see [`LICENSE`](LICENSE).
+- **Data:** the UCI files in `data/raw/` are licensed CC BY 4.0. Citation: Janosi, A., Steinbrunn, W., Pfisterer, M., & Detrano, R. (1988). *Heart Disease* [Dataset]. UCI Machine Learning Repository. https://doi.org/10.24432/C52P4X
+- **Sites:** Cleveland Clinic Foundation; Hungarian Institute of Cardiology, Budapest; University Hospitals Zurich and Basel; V.A. Medical Center, Long Beach, CA.
+- **Prior work:** Detrano, R., et al. (1989). International application of a new probability algorithm for the diagnosis of coronary artery disease. *Am J Cardiol*, 64(5), 304–310.
 
-- **Dataset:** Heart Disease Dataset, UCI Machine Learning Repository (Janosi, Steinbrunn, Pfisterer & Detrano, 1988), CC BY 4.0.
-- **Cohorts:** Cleveland Clinic Foundation, Hungarian Institute of Cardiology (Budapest), University Hospital Zurich & Basel (Switzerland), and V.A. Medical Center (Long Beach, CA).
+## Use of AI tools
+
+Code and text were drafted with the help of AI assistants (Claude, Codex). I set the question and the protocol, ran every step, checked the results and can explain each part of the code.

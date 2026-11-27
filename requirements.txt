@@ -1,5 +1,12 @@
-numpy>=1.26,<3.0
-pandas>=2.1,<3.0
-scikit-learn>=1.4,<2.0
-matplotlib>=3.8,<4.0
-joblib>=1.3,<2.0
+# Tested with Python 3.12 (create the environment with: uv venv --python 3.12 .venv).
+# Exact pins: newer scikit-learn releases change the numbers slightly. With these
+# versions every reported (rounded) number reproduced on the machines tested; raw CSV values can still
+# differ across machines in about the 13th decimal (floating-point libraries).
+numpy==2.1.3
+pandas==2.2.3
+scikit-learn==1.6.1
+scipy==1.14.1
+matplotlib==3.10.0
+joblib==1.4.2
+# matplotlib 3.10.0 triggers deprecation warnings with pyparsing >= 3.3, so pin an older release.
+pyparsing==3.2.1

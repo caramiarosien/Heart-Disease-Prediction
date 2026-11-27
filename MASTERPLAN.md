@@ -99,4 +99,38 @@ Heart-Disease-Prediction/
 | **Schritt 2** | `src/02_train_internal.py` (5-fold CV auf Cleveland für `Full-13` & `Core-10` × `LogReg` & `RF`, Feature-Wichtigkeit, finale Modelle speichern) | Erledigt |
 | **Schritt 3** | `src/03_evaluate_external.py` (externe Validierung mit 95 %-Bootstrap-CIs, Shift-Diagnostik, 3 publikationsreife Grafiken) | Erledigt |
 | **Schritt 4** | Englischer 1–2-Seiten-Bericht (`report/report.md`), finale `README.md`-Aktualisierung & End-to-End-Verifikation | Erledigt |
-| **Schritt 5** | Unabhängiges Devil's-Advocate-Review & finale Korrekturen | Offen (wartet auf Modellwahl) |
+| **Schritt 5** | Unabhängiges Devil's-Advocate-Review & finale Korrekturen | Erledigt |
+
+---
+
+## 6. Abweichungen und Post-hoc-Ergänzungen (Meilenstein 5, 27.11.2026)
+
+Die Abschnitte 1–4 bleiben als vorab fixiertes Protokoll stehen. Dieser Abschnitt hält fest, was davon abweicht oder nachträglich hinzukam. Alles hier Genannte ist **post hoc und explorativ**.
+
+### A. Zeitpunkt der Pre-Specification
+- Das Protokoll wurde nach einer deskriptiven Durchsicht aller vier Dateien (Fallzahlen, Prävalenz, Fehlquoten) und **vor dem ersten Modellfit** geschrieben und in Commit `f9638ce` festgehalten.
+- `Core-10` ist über die Verfügbarkeit der Merkmale definiert. Diese wäre auch beim Einsatz in einer neuen Klinik vorab bekannt.
+- Die Abschnitte 1–3 sind seit `f9638ce` unverändert. In Abschnitt 4 (Repository-Struktur) kamen nur die Dateinamen `common.py` und `metrics.py` hinzu, und „CSV/JSON/MD“ wurde zu „CSV/MD“.
+
+### B. Abweichung: `cp` in der Covariate-Shift-Tabelle
+- Abschnitt 3.2 nennt den Brustschmerztyp (`cp`), die vorab geplante SMD-Tabelle enthielt ihn aber nicht.
+- Nachgereicht in `results/tables/posthoc_cp_shift.csv`: Anteil asymptomatisch (`cp = 4`) Cleveland 47,5 %, Ungarn 41,8 %, Schweiz 79,7 %, Long Beach VA 65,5 %; SMD gegenüber Cleveland −0,115 (Ungarn), 0,709 (Schweiz), 0,369 (VA).
+
+### C. Post-hoc-Analysen (`src/04_posthoc_checks.py`, Ergebnisse in `results/tables/posthoc_*.csv`)
+1. **Gepaarte ΔAUC** (`Core-10` minus `Full-13`) je Modell und Standort, auf denselben Bootstrap-Stichproben wie die Haupt-CIs (`posthoc_delta_auc.csv`).
+2. **Kalibrierungs-Intercept und -Steigung** (Intercept bei fixer Steigung 1; positiver Intercept = Unterschätzung) (`posthoc_calibration.csv`).
+3. **Masking-Experiment:** `Full-13` in der Cleveland-CV, mit `ca`, `thal` und `slope` im Validierungsfold auf fehlend gesetzt (`posthoc_masking.csv`).
+4. **Exakte Clopper-Pearson-CIs** für Sensitivität und Spezifität am Schwellenwert 0,5 (`posthoc_clopper_pearson.csv`).
+5. **`cp`-Verteilung** je Klinik (siehe B; `posthoc_cp_shift.csv`).
+
+### D. Hinweis zu PR-AUC
+- Abschnitt 2.E führt `PR-AUC` unter den Kennzahlen am 0,5-Schwellenwert. Tatsächlich ist PR-AUC schwellenwertfrei und hängt stark von der Prävalenz ab. In der Schweiz (93,5 % krank) ist ein Wert um 0,97 daher fast trivial.
+
+### E. Korrektur zur Motivation (Abschnitt 1)
+- Die Aussage, die drei weiteren Kliniken würden „fast überall ignoriert“, ist zu stark. Detrano et al. (1989, *Am J Cardiol* 64:304–310) haben einen aus Cleveland abgeleiteten Algorithmus bereits in Budapest, Zürich/Basel und Long Beach angewendet. Zutreffend ist: Die meisten Tutorials verwenden nur Cleveland. Das Projekt greift Detranos Frage der Übertragbarkeit mit heutigen Berichtsstandards erneut auf.
+
+### F. Reproduzierbarkeit
+- `requirements.txt` fixiert exakte Versionen (getestet mit Python 3.12); `run_all.sh` führt die Schritte 01–04 nacheinander aus.
+- Auf einer gegebenen Maschine ist die Analyse deterministisch. Alle berichteten (gerundeten) Zahlen waren auf den geprüften Maschinen identisch.
+- Roh-CSVs können sich zwischen Maschinen ab etwa der 13. Nachkommastelle unterscheiden (etwa 3e-13), weil die Gleitkomma-Bibliotheken verschieden sind. Die frühere Aussage „bit-identisch verifiziert“ ist damit zurückgenommen.
+- Die Grafik-Erzeugung wurde aus `03_evaluate_external.py` nach `src/figures.py` ausgelagert; die Analyse selbst ist unverändert.

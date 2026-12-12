@@ -1,0 +1,1116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Does a heart-disease model travel? | Cross-hospital validation</title>
+<meta name="description" content="Heart-disease models trained on Cleveland patients, tested unchanged in Hungary, Switzerland and Long Beach VA. They still rank patients, but underestimate risk where disease is common.">
+<style>
+:root{
+  --bg:#FBF8F3; --card:#FFFFFF; --ink:#16112B; --ink2:#4B4663; --line:#E4DED3; --grid:#ECE7DF;
+  --dark:#16112B; --dark2:#241C44; --on-dark:#F6F3FF; --on-dark2:#C9C2E6;
+  --accent:#FFC93C; --pink:#FF7A93;
+  --cle:#2A5BD7; --hun:#0F9468; --swi:#C13CA0; --va:#DB6A00;
+  --sans:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,"Noto Sans",sans-serif;
+  --display:ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI Variable Display","Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --gutter:16px;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 var(--sans);overflow-x:hidden}
+@media (min-width:720px){body{font-size:17px}:root{--gutter:32px}}
+a{color:inherit;text-decoration-thickness:2px;text-underline-offset:3px}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.92em;background:rgba(22,17,43,.07);padding:.08em .32em;border-radius:5px}
+.skip{position:absolute;left:-999px;top:8px;background:var(--accent);color:var(--ink);padding:8px 14px;border-radius:8px;z-index:20;font-weight:700}
+.skip:focus{left:8px}
+.wrap{max-width:1080px;margin:0 auto;padding:0 var(--gutter)}
+.narrow{max-width:760px}
+h1,h2,h3{font-family:var(--display);line-height:1.06;margin:0;letter-spacing:-.015em;font-weight:900}
+h2{font-size:clamp(1.9rem,5.2vw,3.1rem);font-weight:800}
+h3{font-size:1.22rem;font-weight:800}
+p{margin:0 0 1em}
+
+/* ---------- hero ---------- */
+.hero{background:var(--dark);color:var(--on-dark);position:relative;overflow:hidden}
+.hero::before{content:"";position:absolute;inset:auto -10% -40% auto;width:70vw;height:70vw;max-width:780px;max-height:780px;border-radius:50%;
+  background:radial-gradient(circle at 30% 30%,rgba(193,60,160,.55),rgba(42,91,215,.25) 55%,transparent 70%);pointer-events:none}
+.hero .wrap{position:relative;padding-top:56px;padding-bottom:56px}
+.kicker{display:inline-block;font-weight:700;font-size:.8rem;letter-spacing:.12em;text-transform:uppercase;color:var(--accent);margin-bottom:18px}
+.hero h1{font-size:clamp(2.15rem,7vw,4.6rem);font-weight:900;max-width:19ch;letter-spacing:-.02em}
+.answer{font-size:clamp(1.12rem,2.6vw,1.45rem);line-height:1.5;max-width:42ch;margin:26px 0 0;color:var(--on-dark)}
+.answer strong{color:var(--accent)}
+.hl{background:linear-gradient(transparent 58%,rgba(255,122,147,.55) 58%);color:#fff;font-weight:700;padding:0 .1em}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin-top:44px}
+.stat{background:var(--dark2);border:1px solid rgba(255,255,255,.12);border-radius:18px;padding:18px 18px 16px}
+.stat .where{font-size:.78rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--on-dark2);display:flex;align-items:center;gap:8px}
+.dot{display:inline-block;width:12px;height:12px;border-radius:50%;flex:none}
+.stat .num{font-family:var(--display);font-weight:800;font-size:clamp(2.4rem,6vw,3.2rem);line-height:1;margin:10px 0 8px;color:#fff;white-space:nowrap}
+.stat .num.pair{font-size:clamp(1.8rem,2.5vw,2.05rem)}
+.stat .num small{font-size:.42em;font-weight:600;color:var(--on-dark2);margin:0 .25em}
+.stat .num .pred{color:var(--pink)}
+.stat p{margin:0;font-size:.93rem;color:var(--on-dark2);line-height:1.45}
+.stat p b{color:#fff}
+.cue{display:inline-flex;align-items:center;gap:8px;margin-top:36px;font-weight:700;color:var(--accent);text-decoration:none}
+.cue:hover{text-decoration:underline}
+
+/* ---------- sections ---------- */
+section{padding:72px 0}
+section + section{border-top:1px solid var(--line)}
+.sec-head{display:flex;flex-direction:column;gap:10px;margin-bottom:26px}
+.secnum{font-family:var(--display);font-weight:800;font-size:1rem;letter-spacing:.08em;color:var(--ink);display:inline-flex;align-items:center;gap:10px}
+.secnum span{display:inline-grid;place-items:center;width:38px;height:38px;border-radius:12px;background:var(--ink);color:var(--accent)}
+.lead{font-size:clamp(1.05rem,2.2vw,1.2rem);color:var(--ink2);max-width:60ch;margin:6px 0 0}
+.takeaway{font-family:var(--display);font-weight:800;font-size:clamp(1.15rem,2.6vw,1.45rem);line-height:1.3;margin:34px 0 14px;max-width:46ch}
+.takeaway::before{content:"";display:block;width:44px;height:6px;border-radius:3px;background:var(--accent);margin-bottom:12px}
+.card{background:var(--card);border-radius:18px;border:1px solid var(--line);padding:18px;box-shadow:0 1px 0 rgba(22,17,43,.03),0 10px 30px -18px rgba(22,17,43,.25)}
+@media (max-width:480px){.card{padding:12px;border-radius:14px}}
+.chart{width:100%;min-height:40px}
+.chart svg{display:block;max-width:100%;height:auto;overflow:visible}
+.howto{font-size:.88rem;color:var(--ink2);margin:12px 2px 0;line-height:1.5}
+.howto b{color:var(--ink)}
+.controls{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;margin-bottom:14px}
+.toggle{display:inline-flex;background:#F1EDE6;border-radius:999px;padding:4px;gap:2px}
+.toggle button{font:600 .86rem var(--sans);border:0;background:transparent;color:var(--ink2);padding:7px 14px;border-radius:999px;cursor:pointer;min-height:34px}
+.toggle button[aria-pressed="true"]{background:var(--ink);color:#fff}
+.toggle button:focus-visible{outline:3px solid var(--cle);outline-offset:2px}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:.86rem;color:var(--ink2)}
+.legend span{display:inline-flex;align-items:center;gap:7px}
+.legend svg{flex:none}
+details.numbers{margin-top:12px;font-size:.88rem}
+details.numbers summary{cursor:pointer;font-weight:600;color:var(--ink2);padding:4px 2px}
+details.numbers summary:focus-visible{outline:3px solid var(--cle);outline-offset:2px;border-radius:4px}
+.tbl{overflow-x:auto;margin-top:8px;-webkit-overflow-scrolling:touch}
+.tbl table{border-collapse:collapse;width:100%;min-width:520px;font-variant-numeric:tabular-nums}
+.tbl th,.tbl td{text-align:left;padding:6px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+.tbl th{font-weight:700;color:var(--ink);background:#F6F2EC}
+.tbl td.n{text-align:right}
+.tbl caption{caption-side:bottom;text-align:left;color:var(--ink2);padding-top:8px;white-space:normal}
+.note{border-left:6px solid var(--accent);background:#FFF7DD;border-radius:0 14px 14px 0;padding:14px 16px;margin:18px 0 0;max-width:68ch}
+.note p:last-child{margin:0}
+.two{display:grid;gap:18px}
+@media (min-width:860px){.two{grid-template-columns:1fr 1fr}}
+
+/* hospital cards */
+.hosp-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px}
+.hosp{border-top:8px solid var(--c);padding-top:14px}
+.hosp .role{display:inline-block;font-size:.72rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;padding:3px 8px;border-radius:999px;background:#F1EDE6;color:var(--ink)}
+.hosp .role.train{background:var(--ink);color:var(--accent)}
+.hosp h3{margin:10px 0 2px;display:flex;align-items:center;gap:8px}
+.hosp .place{font-size:.84rem;color:var(--ink2);margin:0 0 10px;min-height:2.6em;line-height:1.3}
+.hosp .n{font-family:var(--display);font-weight:800;font-size:2.5rem;line-height:1}
+.hosp .n small{font-family:var(--sans);font-size:.9rem;font-weight:500;color:var(--ink2);margin-left:6px}
+.hosp .bar{margin:12px 0 6px}
+.hosp .split{display:flex;justify-content:space-between;gap:8px;font-size:.86rem;color:var(--ink2);line-height:1.35}
+.hosp .split b{color:var(--ink);font-size:1.05rem}
+.hosp .split .right{text-align:right}
+
+/* idea cards */
+.ideas{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
+.idea h3{margin-bottom:8px}
+.idea p{font-size:.95rem;color:var(--ink2);margin:0}
+.idea .tag{font-size:.74rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--swi);margin-bottom:6px;display:block}
+.design{margin-top:18px;display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
+.design .card p{margin:0;font-size:.95rem;color:var(--ink2)}
+.design .card h3{display:flex;align-items:center;gap:10px;margin-bottom:6px}
+
+/* home tiles */
+.tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;max-width:560px}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px 16px;border-left:8px solid var(--cle)}
+.tile .lbl{font-size:.82rem;color:var(--ink2);display:flex;align-items:center;gap:6px;font-weight:600}
+.tile .v{font-family:var(--display);font-weight:800;font-size:clamp(2rem,6vw,2.6rem);line-height:1.05}
+
+/* dark feature section */
+.feature{background:var(--dark);color:var(--on-dark);border-top:0 !important}
+.feature + section{border-top:0}
+.feature .secnum{color:var(--on-dark)}
+.feature .secnum span{background:var(--accent);color:var(--ink)}
+.feature .lead,.feature .howto-dark{color:var(--on-dark2)}
+.feature .takeaway{color:#fff}
+.feature .card{color:var(--ink)}
+.feature a{color:#fff}
+.big-gap{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;margin:6px 0 10px}
+.big-gap > div{border-radius:16px;padding:14px 16px;background:var(--dark2);border:1px solid rgba(255,255,255,.12)}
+.big-gap .num{font-family:var(--display);font-weight:800;font-size:clamp(1.9rem,5vw,2.5rem);line-height:1.05;color:#fff}
+.big-gap .num .pred{color:var(--pink)}
+.big-gap p{margin:4px 0 0;font-size:.9rem;color:var(--on-dark2)}
+
+.gloss{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px 18px;font-size:.88rem;color:var(--ink2);margin-top:12px}
+.gloss b{color:var(--ink)}
+.dyn{font-size:.95rem;margin:12px 2px 0;color:var(--ink)}
+.dyn b{font-family:var(--display);font-size:1.1rem}
+
+.limits{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:14px}
+.limits .card h3{margin-bottom:8px}
+.limits .card p{margin:0;font-size:.95rem;color:var(--ink2)}
+
+/* footer */
+footer{background:var(--dark);color:var(--on-dark2);padding:48px 0 56px;font-size:.92rem}
+footer h2{font-size:1.6rem;color:#fff;margin-bottom:14px}
+footer a{color:#fff}
+footer .links{display:flex;flex-wrap:wrap;gap:10px 14px;margin:0 0 22px;padding:0;list-style:none}
+footer .links a{display:inline-block;background:var(--accent);color:var(--ink);font-weight:700;text-decoration:none;padding:10px 16px;border-radius:999px}
+footer .links a:hover,footer .links a:focus-visible{background:#fff}
+footer p{max-width:72ch}
+footer .author{color:#fff;font-weight:700}
+
+/* tooltip */
+#tip{position:fixed;z-index:30;pointer-events:none;background:var(--ink);color:#fff;font-size:.84rem;line-height:1.45;padding:9px 12px;border-radius:10px;max-width:270px;box-shadow:0 10px 24px -8px rgba(0,0,0,.45)}
+#tip b{color:var(--accent)}
+.hit{cursor:pointer}
+.hit:hover{fill:rgba(22,17,43,.045)}
+
+/* SVG text */
+.t{font-family:var(--sans);fill:var(--ink)}
+.t-s{font-size:11.5px}.t-m{font-size:12.5px}.t-l{font-size:14px}.t-xl{font-size:19px}
+.t-b{font-weight:700}.t-sb{font-weight:600}
+.t-2{fill:var(--ink2)}
+.t-w{fill:#fff}
+.t-halo{paint-order:stroke;stroke:#fff;stroke-width:5px;stroke-linejoin:round}
+.home-grid{display:grid;gap:18px;align-items:start}
+@media (min-width:860px){.home-grid{grid-template-columns:minmax(0,560px) 1fr}}
+
+/* reveal */
+.js .reveal{opacity:0;transform:translateY(22px);transition:opacity .7s ease,transform .7s ease}
+.js .reveal.in{opacity:1;transform:none}
+@media (prefers-reduced-motion:reduce){
+  .js .reveal{opacity:1;transform:none;transition:none}
+  html{scroll-behavior:auto}
+}
+@media (forced-colors:active){.toggle button[aria-pressed="true"]{outline:2px solid CanvasText}}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the results</a>
+
+<header class="hero">
+  <div class="wrap">
+    <span class="kicker">Research portfolio project · Cara Rosien</span>
+    <h1>Does a heart-disease model trained at one hospital still work at another?</h1>
+    <p class="answer"><strong>Partly.</strong> Models built on 303 Cleveland patients still sort patients from lower to higher risk at three other hospitals: well in Hungary, less well in Switzerland and Long Beach VA. But the 13-feature (Full-13) models <span class="hl">underestimate how many patients are sick</span>, by a lot where disease is common.</p>
+
+    <div class="stats" role="list">
+      <div class="stat" role="listitem">
+        <div class="where"><span class="dot" style="background:var(--cle)"></span>Cleveland, at home</div>
+        <div class="num">0.91</div>
+        <p><b>ROC-AUC</b> inside Cleveland (Full-13): the models rank patients very well. 1.0 is perfect, 0.5 is a coin flip.</p>
+      </div>
+      <div class="stat" role="listitem">
+        <div class="where"><span class="dot" style="background:var(--swi)"></span>Switzerland</div>
+        <div class="num pair">93.5%<small>vs</small><span class="pred">55%</span></div>
+        <p><b>93.5%</b> of patients are sick, but the model predicts an average risk of <b>55%</b> (Full-13, logistic regression).</p>
+      </div>
+      <div class="stat" role="listitem">
+        <div class="where"><span class="dot" style="background:var(--va)"></span>Long Beach VA</div>
+        <div class="num pair">74.5%<small>vs</small><span class="pred">44%</span></div>
+        <p><b>74.5%</b> are sick; the model predicts <b>44%</b> on average (Full-13, logistic regression).</p>
+      </div>
+      <div class="stat" role="listitem">
+        <div class="where"><span class="dot" style="background:var(--accent)"></span>Outside Cleveland</div>
+        <div class="num">96–99%</div>
+        <p>of patients at each test hospital have no value for <b>ca</b>, one of Cleveland’s strongest tests. The model fills in a low-risk guess.</p>
+      </div>
+    </div>
+    <a class="cue" href="#setup">Scroll through the story <span aria-hidden="true">↓</span></a>
+  </div>
+</header>
+
+<main id="main">
+
+<!-- 01 SETUP -->
+<section id="setup">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <div class="secnum"><span>01</span>The setup</div>
+      <h2>One hospital to learn from, three to test on</h2>
+      <p class="lead">The UCI Heart Disease data hold patients from four hospitals in the 1980s, with the same 13 measurements each. Most tutorials only use Cleveland. Here the models learn from Cleveland and are then tested, unchanged, at the other three.</p>
+    </div>
+
+    <p class="takeaway reveal">The test hospitals look very different: in Switzerland and Long Beach VA most patients are sick, and Switzerland has only 8 patients without disease.</p>
+    <div class="hosp-grid reveal" id="hosp-cards"></div>
+    <p class="howto reveal"><b>How to read this:</b> each bar is one hospital’s patients. The solid part had heart disease on angiography; the striped part did not. The share of sick patients is called <em>prevalence</em>.</p>
+
+    <div class="design reveal">
+      <div class="card">
+        <h3><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="7" fill="#16112B"/></svg>Full-13</h3>
+        <p>All 13 features, as in most tutorials. Shown with a <b>filled dot</b> (or solid bar) throughout.</p>
+      </div>
+      <div class="card">
+        <h3><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 1.5L18.5 10L10 18.5L1.5 10Z" fill="#fff" stroke="#16112B" stroke-width="2.5"/></svg>Core-10</h3>
+        <p>Drops <code>ca</code>, <code>thal</code> and <code>slope</code>, three tests that are mostly missing outside Cleveland. Shown with an <b>open diamond</b> (or striped bar).</p>
+      </div>
+      <div class="card">
+        <h3>Two models, fixed rules</h3>
+        <p>Logistic regression (LR) and random forest (RF). A risk of 0.5 or more counts as “sick”. The analysis plan was fixed in advance, before any model was trained.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- IDEAS -->
+<section id="ideas">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <div class="secnum"><span>02</span>Three ideas you need</div>
+      <h2>A good model ranks well, gives honest risks, and gets the balance right</h2>
+    </div>
+    <div class="ideas reveal">
+      <div class="card idea">
+        <span class="tag">Ranking</span>
+        <h3>ROC-AUC</h3>
+        <p>Pick one sick and one healthy patient at random. ROC-AUC is the chance that the model gives the sick one the higher risk. <b>0.5</b> is a coin flip, <b>1.0</b> is perfect.</p>
+      </div>
+      <div class="card idea">
+        <span class="tag">Honest risk</span>
+        <h3>Calibration</h3>
+        <p>Among patients given about 40% risk, about 40% should really be sick, and the same at every other risk level. A model can rank well and still get the level of risk wrong.</p>
+      </div>
+      <div class="card idea">
+        <span class="tag">Balance</span>
+        <h3>Sensitivity &amp; specificity</h3>
+        <p><b>Sensitivity</b>: share of sick patients the model flags. <b>Specificity</b>: share of healthy patients it clears. Pushing one up usually pulls the other down, so this page always shows both.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 03 HOME -->
+<section id="home">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <div class="secnum"><span>03</span>Finding 1</div>
+      <h2>At home in Cleveland, the models look excellent</h2>
+      <p class="lead">These scores come from 5-fold cross-validation: every patient is scored by a model that never saw them during training.</p>
+    </div>
+    <p class="takeaway reveal">Inside Cleveland, ROC-AUC is about 0.91 for Full-13 and 0.87–0.88 for Core-10, so the full 13-feature set ranks better.</p>
+    <div class="home-grid reveal">
+    <div class="tiles" id="home-tiles" aria-label="ROC-AUC inside Cleveland by feature set and model"></div>
+    <p class="howto" style="max-width:62ch;font-size:1rem;margin-top:0">The paired difference (Core-10 minus Full-13) is <b>−0.032</b> for logistic regression (95% CI −0.059 to −0.006) and <b>−0.046</b> for random forest (−0.073 to −0.021). Both intervals exclude 0. The average predicted risk also matched the real share of sick patients (45.9%) to within 0.2 percentage points for all four models.</p>
+    </div>
+  </div>
+</section>
+
+<!-- 04 RANKING -->
+<section id="ranking">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <div class="secnum"><span>04</span>Finding 2</div>
+      <h2>Elsewhere, ranking holds up in Hungary but weakens in Switzerland and VA</h2>
+    </div>
+
+    <p class="takeaway reveal">Ranking stays strong in Hungary, drops in Switzerland and Long Beach VA, and the two feature sets rank about equally well.</p>
+    <div class="card reveal">
+      <div class="controls">
+        <div class="toggle" role="group" aria-label="Model shown in the ROC-AUC chart" data-key="auc">
+          <button type="button" data-model="lr" aria-pressed="true">Logistic regression</button>
+          <button type="button" data-model="rf" aria-pressed="false">Random forest</button>
+        </div>
+        <div class="legend" aria-hidden="true">
+          <span><svg width="16" height="16"><circle cx="8" cy="8" r="6.5" fill="#16112B"/></svg>Full-13</span>
+          <span><svg width="18" height="18"><path d="M9 1.5L16.5 9L9 16.5L1.5 9Z" fill="#fff" stroke="#16112B" stroke-width="2.2"/></svg>Core-10</span>
+          <span><svg width="26" height="10"><line x1="1" y1="5" x2="25" y2="5" stroke="#16112B" stroke-width="2"/><line x1="1" y1="1" x2="1" y2="9" stroke="#16112B" stroke-width="2"/><line x1="25" y1="1" x2="25" y2="9" stroke="#16112B" stroke-width="2"/></svg>95% CI</span>
+        </div>
+      </div>
+      <div class="chart" id="chart-auc"></div>
+      <p class="howto"><b>How to read this:</b> each mark is one model’s ROC-AUC and the line around it is the 95% confidence interval. Further right is better; the dashed line at 0.5 is a coin flip. Switzerland’s lines are long because only 8 patients there are healthy. Hover or tap a row for details.</p>
+      <details class="numbers"><summary>Show the numbers</summary><div class="tbl" id="tbl-auc"></div></details>
+    </div>
+
+    <p class="takeaway reveal">Comparing the two feature sets directly: only one of six outside comparisons shows a clear difference.</p>
+    <div class="card reveal">
+      <div class="chart" id="chart-dauc"></div>
+      <p class="howto"><b>How to read this:</b> each line is the difference in ROC-AUC, Core-10 minus Full-13, measured on the same resampled patients, with its 95% CI. Right of zero means Core-10 ranks better. If a line crosses zero, the data cannot tell the two apart. Only VA with logistic regression (<b>+0.041</b>, 0.009 to 0.075) clears zero outside Cleveland. One result out of six is not evidence that Core-10 ranks better in general. This paired check was added after an independent review.</p>
+    </div>
+  </div>
+</section>
+
+<!-- 05 RISK (core visual) -->
+<section id="risk" class="feature">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <div class="secnum"><span>05</span>Finding 3 · the main result</div>
+      <h2>The biggest problem: the Full-13 models predict far too little risk</h2>
+      <p class="lead">A model can still rank patients and give the wrong level of risk. The frozen 13-feature (Full-13) Cleveland models under-predict risk at all three test hospitals, most where far more patients are sick. Core-10 narrows the gap, and over-predicts in Hungary.</p>
+    </div>
+    <div class="big-gap reveal">
+      <div><div class="num">93.5% <span class="pred">→ 55%</span></div><p>Switzerland: actually sick → average predicted risk (Full-13, logistic regression)</p></div>
+      <div><div class="num">74.5% <span class="pred">→ 44%</span></div><p>Long Beach VA: actually sick → average predicted risk (Full-13, logistic regression)</p></div>
+    </div>
+
+    <p class="takeaway reveal">Where far more patients are sick, the 13-feature (Full-13) models predict far too little risk. In Switzerland, 93.5% are sick but Full-13 predicts 55% on average.</p>
+    <div class="card reveal">
+      <div class="controls">
+        <div class="toggle" role="group" aria-label="Model shown in the predicted risk chart" data-key="risk">
+          <button type="button" data-model="lr" aria-pressed="true">Logistic regression</button>
+          <button type="button" data-model="rf" aria-pressed="false">Random forest</button>
+        </div>
+        <div class="legend" aria-hidden="true">
+          <span><svg width="10" height="20"><line x1="5" y1="1" x2="5" y2="19" stroke="#16112B" stroke-width="3.5"/></svg>Actually sick</span>
+          <span><svg width="16" height="16"><circle cx="8" cy="8" r="6.5" fill="#16112B"/></svg>Full-13 predicted</span>
+          <span><svg width="18" height="18"><path d="M9 1.5L16.5 9L9 16.5L1.5 9Z" fill="#fff" stroke="#16112B" stroke-width="2.2"/></svg>Core-10 predicted</span>
+          <span><svg width="26" height="12"><rect x="1" y="1" width="24" height="10" rx="2" fill="#16112B" opacity=".2"/></svg>Gap</span>
+        </div>
+      </div>
+      <div class="chart" id="chart-risk"></div>
+      <p class="howto"><b>How to read this:</b> the black line is the share of patients who really had heart disease. The marks show the average risk the model predicted. The tinted bar is the gap between them. When the average predicted risk matches the real share, the mark sits on the black line (calibration-in-the-large), as for both feature sets in Cleveland. Matching on average is not full calibration: in Cleveland the random forest’s calibration slopes are 1.46–1.64 (ideal 1), so its individual risks are squeezed toward the middle. Switzerland’s calibration is very uncertain: only 8 of its patients are healthy.</p>
+      <details class="numbers"><summary>Show the numbers</summary><div class="tbl" id="tbl-risk"></div></details>
+    </div>
+  </div>
+</section>
+
+<!-- 06 MISSING -->
+<section id="missing">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <div class="secnum"><span>06</span>Finding 4 · a likely reason</div>
+      <h2>Three key tests are mostly missing outside Cleveland</h2>
+    </div>
+
+    <p class="takeaway reveal">Across the 617 patients outside Cleveland, <code>ca</code> is missing for 98%, <code>thal</code> for 78% and <code>slope</code> for 50%.</p>
+    <div class="card reveal">
+      <div class="chart" id="chart-miss"></div>
+      <p class="howto"><b>How to read this:</b> each cell is the share of a hospital’s patients with no recorded value. Darker means more missing.</p>
+      <div class="gloss">
+        <div><b>ca</b>: number of major vessels seen on fluoroscopy</div>
+        <div><b>thal</b>: result of a thallium stress scan</div>
+        <div><b>slope</b>: slope of the ST segment at peak exercise</div>
+        <div><b>chol</b>: cholesterol, kept in both feature sets</div>
+      </div>
+    </div>
+
+    <div class="note reveal">
+      <p><b>What fills the gaps?</b> The pipeline fills each missing value with Cleveland’s typical value: no narrowed vessels for <code>ca</code>, a normal scan for <code>thal</code>, and an upsloping segment for <code>slope</code> (a near tie with “flat”). These are low-risk values, so a patient with missing tests can look healthier to the model than the data justify. Core-10 fills in gaps too, for example cholesterol for every Swiss patient.</p>
+    </div>
+
+    <p class="takeaway reveal">A check inside Cleveland points the same way: hiding these three tests lowered the average predicted risk from 0.46 to 0.30 and sensitivity from 0.79 to 0.50, while specificity rose from 0.90 to 0.95.</p>
+    <div class="card reveal">
+      <div class="controls">
+        <div class="toggle" role="group" aria-label="Model shown in the masking chart" data-key="mask">
+          <button type="button" data-model="lr" aria-pressed="true">Logistic regression</button>
+          <button type="button" data-model="rf" aria-pressed="false">Random forest</button>
+        </div>
+        <div class="legend" aria-hidden="true">
+          <span><svg width="16" height="16"><circle cx="8" cy="8" r="6.5" fill="#2A5BD7"/></svg>All tests as recorded</span>
+          <span><svg width="16" height="16"><circle cx="8" cy="8" r="6" fill="#fff" stroke="#2A5BD7" stroke-width="2.5"/></svg>ca, thal, slope hidden and filled in</span>
+        </div>
+      </div>
+      <div class="chart" id="chart-mask"></div>
+      <p class="howto"><b>How to read this:</b> same Cleveland patients, same Full-13 model, scored in cross-validation. The arrow runs from “as recorded” to “hidden”. The share of sick patients does not change (0.46, black tick).</p>
+      <details class="numbers"><summary>Show the numbers</summary><div class="tbl" id="tbl-mask"></div></details>
+    </div>
+    <div class="note reveal">
+      <p><b>Consistent with, not proof.</b> This post-hoc masking test is consistent with the missing-test explanation and supports it, but it is not proof. Other differences, such as how common the disease is at each hospital, may also play a part.</p>
+    </div>
+  </div>
+</section>
+
+<!-- 07 TRADE-OFF -->
+<section id="tradeoff">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <div class="secnum"><span>07</span>Finding 5</div>
+      <h2>Dropping the three tests mainly moves predicted risk up</h2>
+      <p class="lead">Core-10 does not fill in low-risk guesses for <code>ca</code>, <code>thal</code> and <code>slope</code>; consistent with this, its risks are higher. More patients cross the 0.5 line: the model catches more sick patients but also flags more healthy ones.</p>
+    </div>
+
+    <p class="takeaway reveal">In Long Beach VA, Core-10 catches far more sick patients, but clears far fewer healthy ones.</p>
+    <div class="card reveal">
+      <div class="controls">
+        <div class="toggle" role="group" aria-label="Model shown in the trade-off chart" data-key="va">
+          <button type="button" data-model="lr" aria-pressed="true">Logistic regression</button>
+          <button type="button" data-model="rf" aria-pressed="false">Random forest</button>
+        </div>
+        <div class="legend" aria-hidden="true">
+          <span><svg width="30" height="14"><line x1="1" y1="7" x2="29" y2="7" stroke="#DB6A00" stroke-width="3"/><circle cx="15" cy="7" r="5" fill="#DB6A00"/></svg>Sensitivity (sick patients flagged)</span>
+          <span><svg width="30" height="14"><line x1="1" y1="7" x2="29" y2="7" stroke="#16112B" stroke-width="3" stroke-dasharray="6 4"/><rect x="10" y="2" width="10" height="10" fill="#16112B"/></svg>Specificity (healthy patients cleared)</span>
+        </div>
+      </div>
+      <div class="chart" id="chart-va"></div>
+      <p class="dyn" id="va-risk"></p>
+      <p class="howto" id="va-howto"></p>
+      <details class="numbers"><summary>Show the numbers</summary><div class="tbl" id="tbl-va"></div></details>
+    </div>
+  </div>
+</section>
+
+<!-- 08 ACCURACY TRAP -->
+<section id="trap">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <div class="secnum"><span>08</span>Finding 6</div>
+      <h2>The accuracy trap</h2>
+      <p class="lead">Accuracy, the share of correct calls, sounds like the obvious score. When almost everyone is sick, it rewards a lazy guess.</p>
+    </div>
+    <p class="takeaway reveal">In Switzerland, simply saying “everyone is sick” is right 93.5% of the time, which beats every model (52–76%).</p>
+    <div class="two reveal">
+      <div class="card">
+        <h3 style="font-size:1.05rem;margin-bottom:6px">Switzerland’s 123 patients</h3>
+        <div class="legend" aria-hidden="true" style="margin-bottom:10px">
+          <span><svg width="16" height="16"><circle cx="8" cy="8" r="6.5" fill="#C13CA0"/></svg>115 with heart disease</span>
+          <span><svg width="16" height="16"><rect x="2" y="2" width="12" height="12" fill="#fff" stroke="#16112B" stroke-width="2.4"/></svg>8 without</span>
+        </div>
+        <div class="chart" id="chart-waffle"></div>
+      </div>
+      <div class="card">
+        <h3 style="font-size:1.05rem;margin-bottom:6px">Accuracy in Switzerland</h3>
+        <div class="legend" aria-hidden="true" style="margin-bottom:10px">
+          <span><svg width="22" height="14"><rect x="1" y="1" width="20" height="12" rx="2" fill="#C13CA0"/></svg>Full-13</span>
+          <span><svg width="22" height="14"><defs><pattern id="lg-h" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#F6E3F0"/><line x1="0" y1="0" x2="0" y2="6" stroke="#C13CA0" stroke-width="3"/></pattern></defs><rect x="1" y="1" width="20" height="12" rx="2" fill="url(#lg-h)" stroke="#C13CA0" stroke-width="1.5"/></svg>Core-10</span>
+          <span><svg width="22" height="14"><rect x="1" y="1" width="20" height="12" rx="2" fill="#16112B"/></svg>“Everyone is sick”</span>
+        </div>
+        <div class="chart" id="chart-acc"></div>
+      </div>
+    </div>
+    <p class="howto reveal"><b>How to read this:</b> a model that calls everyone sick would score 93.5% here while being useless. That is why this project judges models by ROC-AUC, sensitivity, specificity and calibration, and shows accuracy only next to this baseline.</p>
+  </div>
+</section>
+
+<!-- 09 LIMITS -->
+<section id="limits">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <div class="secnum"><span>09</span>Context and limits</div>
+      <h2>What this project can and cannot say</h2>
+    </div>
+    <div class="limits reveal">
+      <div class="card"><h3>Not a new question</h3><p>Detrano et al. (1989) already tested a Cleveland model at these hospitals. This project revisits the question with modern reporting: paired comparisons, calibration and a missing-data audit. Their samples and model differ, so the results are not directly comparable.</p></div>
+      <div class="card"><h3>Old data, small samples</h3><p>The patients were referred for angiography in the 1980s, and most were men. Each hospital has only 123 to 303 patients, and the confidence intervals ignore some sources of uncertainty, so they are, if anything, too narrow.</p></div>
+      <div class="card"><h3>Switzerland: only 8 healthy patients</h3><p>Every number about healthy Swiss patients is very uncertain. Full-13 logistic regression cleared 7 of 8 (specificity 0.875), but the exact 95% CI runs from 0.473 to 0.997.</p></div>
+      <div class="card"><h3>Pooled numbers are descriptive</h3><p>Lumping the three test hospitals together mixes very different patient groups, nearly half of them from Hungary. Pooled figures (like the 98% for <code>ca</code>) only describe the data; the findings rest on each hospital separately.</p></div>
+      <div class="card"><h3>A learning project</h3><p>This is a student project to learn how models behave in new settings. It makes no clinical claims, and these models should not be used for patient care.</p></div>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <h2>Read more</h2>
+    <ul class="links">
+      <li><a href="https://github.com/caramiarosien/Heart-Disease-Prediction">Code and data on GitHub</a></li>
+      <li><a href="https://github.com/caramiarosien/Heart-Disease-Prediction/blob/main/report/report.md">Technical report</a></li>
+    </ul>
+    <p><b>Data:</b> Janosi, A., Steinbrunn, W., Pfisterer, M., &amp; Detrano, R. (1988). <i>Heart Disease</i> [Dataset]. UCI Machine Learning Repository. CC BY 4.0. <a href="https://doi.org/10.24432/C52P4X">https://doi.org/10.24432/C52P4X</a></p>
+    <p><b>Prior work:</b> Detrano, R., et al. (1989). International application of a new probability algorithm for the diagnosis of coronary artery disease. <i>Am J Cardiol</i>, 64(5), 304–310.</p>
+    <p>Code and text were drafted with the help of AI assistants; analysis protocol fixed in advance.</p>
+    <p class="author">Cara Rosien</p>
+  </div>
+</footer>
+
+<div id="tip" role="tooltip" hidden></div>
+<noscript><p style="text-align:center;padding:12px">The charts on this page need JavaScript. All numbers are in the <a href="https://github.com/caramiarosien/Heart-Disease-Prediction/blob/main/report/report.md">technical report</a>.</p></noscript>
+
+<script>
+(function () {
+'use strict';
+document.documentElement.classList.add('js');
+
+/* =====================================================================
+   DATA. Every number below is copied from results/tables/*.csv and
+   rounded (proportions to 3 decimals unless noted).
+   ===================================================================== */
+var D = {
+  /* Source: results/tables/cohort_summary.csv (N, Disease Count, Healthy Count, Prevalence %) */
+  cohort: {
+    cle: { n: 303, sick: 139, healthy: 164, prev: 45.9 },
+    hun: { n: 294, sick: 106, healthy: 188, prev: 36.1 },
+    swi: { n: 123, sick: 115, healthy: 8,   prev: 93.5 },
+    va:  { n: 200, sick: 149, healthy: 51,  prev: 74.5 }
+  },
+
+  /* Source: results/tables/external_validation_metrics.csv
+     Cleveland rows are the internal 5-fold CV (identical to results/tables/internal_cv_metrics.csv).
+     auc = [roc_auc, ci_low, ci_high]; sens, spec at threshold 0.5; risk = mean_pred_risk;
+     gap = calibration_gap (risk minus observed prevalence); acc = accuracy. */
+  m: {
+    cle: {
+      f13: { lr: { auc: [0.911, 0.876, 0.940], sens: 0.791, spec: 0.896, risk: 0.461, gap:  0.002, acc: 0.848 },
+             rf: { auc: [0.913, 0.880, 0.941], sens: 0.777, spec: 0.896, risk: 0.457, gap: -0.002, acc: 0.842 } },
+      c10: { lr: { auc: [0.878, 0.839, 0.914], sens: 0.734, spec: 0.841, risk: 0.459, gap:  0.000, acc: 0.792 },
+             rf: { auc: [0.867, 0.825, 0.905], sens: 0.712, spec: 0.811, risk: 0.460, gap:  0.001, acc: 0.766 } }
+    },
+    hun: {
+      f13: { lr: { auc: [0.885, 0.844, 0.925], sens: 0.660, spec: 0.936, risk: 0.299, gap: -0.062, acc: 0.837 },
+             rf: { auc: [0.898, 0.856, 0.935], sens: 0.557, spec: 0.963, risk: 0.289, gap: -0.071, acc: 0.816 } },
+      c10: { lr: { auc: [0.878, 0.834, 0.921], sens: 0.783, spec: 0.830, risk: 0.425, gap:  0.064, acc: 0.813 },
+             rf: { auc: [0.889, 0.846, 0.928], sens: 0.736, spec: 0.894, risk: 0.419, gap:  0.058, acc: 0.837 } }
+    },
+    swi: {
+      f13: { lr: { auc: [0.746, 0.555, 0.904], sens: 0.574, spec: 0.875, risk: 0.550, gap: -0.385, acc: 0.593 },
+             rf: { auc: [0.774, 0.590, 0.938], sens: 0.504, spec: 0.750, risk: 0.501, gap: -0.434, acc: 0.520 } },
+      c10: { lr: { auc: [0.752, 0.585, 0.889], sens: 0.774, spec: 0.500, risk: 0.700, gap: -0.235, acc: 0.756 },
+             rf: { auc: [0.786, 0.553, 0.955], sens: 0.696, spec: 0.750, risk: 0.603, gap: -0.332, acc: 0.699 } }
+    },
+    va: {
+      f13: { lr: { auc: [0.698, 0.614, 0.776], sens: 0.510, spec: 0.784, risk: 0.443, gap: -0.302, acc: 0.580 },
+             rf: { auc: [0.729, 0.647, 0.806], sens: 0.470, spec: 0.863, risk: 0.423, gap: -0.322, acc: 0.570 } },
+      c10: { lr: { auc: [0.739, 0.655, 0.814], sens: 0.852, spec: 0.451, risk: 0.714, gap: -0.031, acc: 0.750 },
+             rf: { auc: [0.743, 0.665, 0.816], sens: 0.792, spec: 0.549, risk: 0.615, gap: -0.130, acc: 0.730 } }
+    }
+  },
+  /* Source: results/tables/external_validation_metrics.csv, majority_baseline_acc (Switzerland) */
+  swiBaseline: 0.935,
+
+  /* Source: results/tables/posthoc_delta_auc.csv (Core-10 minus Full-13: [delta, ci_low, ci_high, ci_excludes_zero]) */
+  dauc: {
+    cle: { lr: [-0.032, -0.059, -0.006, true],  rf: [-0.046, -0.073, -0.021, true] },
+    hun: { lr: [-0.007, -0.023,  0.007, false], rf: [-0.010, -0.024,  0.005, false] },
+    swi: { lr: [ 0.007, -0.117,  0.140, false], rf: [ 0.012, -0.129,  0.164, false] },
+    va:  { lr: [ 0.041,  0.009,  0.075, true],  rf: [ 0.014, -0.023,  0.055, false] }
+  },
+
+  /* Source: results/tables/posthoc_calibration.csv (citl_intercept, 2 decimals; positive = under-prediction) */
+  citl: {
+    cle: { f13: { lr: -0.02, rf: 0.01 }, c10: { lr: 0.00,  rf: -0.01 } },
+    hun: { f13: { lr: 0.53,  rf: 0.43 }, c10: { lr: -0.53, rf: -0.35 } },
+    swi: { f13: { lr: 3.53,  rf: 3.04 }, c10: { lr: 2.59,  rf: 2.48 } },
+    va:  { f13: { lr: 2.04,  rf: 1.66 }, c10: { lr: 0.24,  rf: 0.75 } }
+  },
+
+  /* Source: results/tables/missingness_by_hospital.csv (% of patients missing) */
+  miss: {
+    cle: { ca: 1.3,  thal: 0.7,  slope: 0.0,  chol: 0.0 },
+    hun: { ca: 99.0, thal: 90.5, slope: 64.6, chol: 7.8 },
+    swi: { ca: 95.9, thal: 42.3, slope: 13.8, chol: 100.0 },
+    va:  { ca: 99.0, thal: 83.0, slope: 51.0, chol: 28.0 },
+    pooled: { ca: 98.4, thal: 78.4, slope: 50.1 }   /* "External Pooled (%)" column, descriptive */
+  },
+
+  /* Source: results/tables/posthoc_masking.csv (Cleveland, Full-13, cross-validated) */
+  mask: {
+    prev: 0.459,
+    lr: { asis: { risk: 0.461, sens: 0.791, spec: 0.896, auc: 0.911 },
+          masked: { risk: 0.304, sens: 0.496, spec: 0.945, auc: 0.852 } },
+    rf: { asis: { risk: 0.457, sens: 0.777, spec: 0.896, auc: 0.913 },
+          masked: { risk: 0.305, sens: 0.331, spec: 0.976, auc: 0.856 } }
+  },
+
+  /* Source: results/tables/posthoc_clopper_pearson.csv (correct, n) for Long Beach VA */
+  vaCounts: {
+    f13: { lr: { sens: [76, 149],  spec: [40, 51] }, rf: { sens: [70, 149],  spec: [44, 51] } },
+    c10: { lr: { sens: [127, 149], spec: [23, 51] }, rf: { sens: [118, 149], spec: [28, 51] } }
+  }
+};
+
+var HOSP = [
+  { k: 'cle', name: 'Cleveland', color: '#2A5BD7', light: '#DCE6FA', place: 'Cleveland Clinic Foundation, Ohio, USA', role: 'Training hospital' },
+  { k: 'hun', name: 'Hungary', color: '#0F9468', light: '#D6F0E6', place: 'Hungarian Institute of Cardiology, Budapest', role: 'Test hospital' },
+  { k: 'swi', name: 'Switzerland', color: '#C13CA0', light: '#F6E3F0', place: 'University Hospitals Zurich and Basel', role: 'Test hospital' },
+  { k: 'va',  name: 'Long Beach VA', color: '#DB6A00', light: '#FBE6D3', place: 'V.A. Medical Center, Long Beach, California', role: 'Test hospital' }
+];
+var INK = '#16112B', INK2 = '#4B4663', GRID = '#ECE7DF', AXIS = '#BDB5A8';
+var MODEL = { lr: 'logistic regression', rf: 'random forest' };
+var FS = { f13: 'Full-13', c10: 'Core-10' };
+var state = { auc: 'lr', risk: 'lr', mask: 'lr', va: 'lr' };
+
+/* ---------- helpers ---------- */
+var NS = 'http://www.w3.org/2000/svg';
+var uid = 0;
+function S(tag, attrs, parent) {
+  var e = document.createElementNS(NS, tag);
+  if (attrs) for (var k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function T(parent, x, y, str, cls, extra) {
+  var a = { x: x, y: y, 'class': 't ' + (cls || '') };
+  if (extra) for (var k in extra) a[k] = extra[k];
+  var t = S('text', a, parent);
+  t.textContent = str;
+  return t;
+}
+function newSvg(host, w, h, label) {
+  host.textContent = '';
+  var svg = S('svg', { width: w, height: h, viewBox: '0 0 ' + w + ' ' + h, role: 'img', 'aria-label': label });
+  var title = S('title', null, svg); title.textContent = label;
+  host.appendChild(svg);
+  return svg;
+}
+function minus(s) { return String(s).replace('-', '−'); }
+function f3(v) { return minus(v.toFixed(3)); }
+function f2(v) { return minus(v.toFixed(2)); }
+function sgn3(v) { return (v > 0 ? '+' : '') + f3(v); }
+function pct1(v) { return (v * 100).toFixed(1) + '%'; }
+function pct0(v) { return Math.round(v * 100) + '%'; }
+function pctNum(p) { return (p % 1 === 0 ? p.toFixed(0) : p.toFixed(1)) + '%'; }
+function hatch(svg, color, bg) {
+  var id = 'h' + (++uid);
+  var defs = S('defs', null, svg);
+  var p = S('pattern', { id: id, width: 6, height: 6, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(45)' }, defs);
+  S('rect', { width: 6, height: 6, fill: bg }, p);
+  S('line', { x1: 0, y1: 0, x2: 0, y2: 6, stroke: color, 'stroke-width': 3 }, p);
+  return 'url(#' + id + ')';
+}
+function mark(g, fs, x, y, color, r) {
+  r = r || 7;
+  if (fs === 'f13') return S('circle', { cx: x, cy: y, r: r, fill: color, stroke: '#fff', 'stroke-width': 2 }, g);
+  var d = r * 1.3;
+  return S('path', { d: 'M' + x + ' ' + (y - d) + 'L' + (x + d) + ' ' + y + 'L' + x + ' ' + (y + d) + 'L' + (x - d) + ' ' + y + 'Z',
+    fill: '#fff', stroke: color, 'stroke-width': 2.6 }, g);
+}
+function hit(g, x, y, w, h, html) {
+  return S('rect', { x: x, y: y, width: Math.max(0, w), height: h, fill: 'transparent', 'class': 'hit', 'data-tip': html }, g);
+}
+function swatch(g, x, y, color) { S('rect', { x: x, y: y, width: 12, height: 12, rx: 3, fill: color }, g); }
+
+/* ---------- tooltip ---------- */
+var tip = document.getElementById('tip');
+function placeTip(x, y) {
+  var r = tip.getBoundingClientRect();
+  var vw = document.documentElement.clientWidth;
+  var left = Math.min(Math.max(8, x + 14), vw - r.width - 8);
+  var top = y - r.height - 14;
+  if (top < 8) top = y + 18;
+  tip.style.left = left + 'px'; tip.style.top = top + 'px';
+}
+function showTip(t, x, y) { tip.innerHTML = t.getAttribute('data-tip'); tip.hidden = false; placeTip(x, y); }
+function hideTip() { tip.hidden = true; }
+document.addEventListener('pointermove', function (e) {
+  if (e.pointerType !== 'mouse') return;
+  var t = e.target.closest ? e.target.closest('[data-tip]') : null;
+  if (t) showTip(t, e.clientX, e.clientY); else hideTip();
+});
+document.addEventListener('click', function (e) {
+  var t = e.target.closest ? e.target.closest('[data-tip]') : null;
+  if (t) { var r = t.getBoundingClientRect(); showTip(t, e.clientX || r.left + r.width / 2, e.clientY || r.top); }
+  else hideTip();
+});
+window.addEventListener('scroll', function () { if (!tip.hidden) hideTip(); }, { passive: true });
+
+/* ---------- (a) hospital cards ---------- */
+function buildCards() {
+  var host = document.getElementById('hosp-cards');
+  HOSP.forEach(function (h) {
+    var c = D.cohort[h.k];
+    var card = document.createElement('article');
+    card.className = 'card hosp';
+    card.style.setProperty('--c', h.color);
+    card.innerHTML =
+      '<span class="role' + (h.k === 'cle' ? ' train' : '') + '">' + h.role + '</span>' +
+      '<h3><span class="dot" style="background:' + h.color + '"></span>' + h.name + '</h3>' +
+      '<p class="place">' + h.place + '</p>' +
+      '<div class="n">' + c.n + '<small>patients</small></div>' +
+      '<div class="bar chart" data-k="' + h.k + '"></div>' +
+      '<div class="split"><span><b>' + c.prev.toFixed(1) + '%</b><br>with heart disease (' + c.sick + ')</span>' +
+      '<span class="right"><b>' + (h.k === 'swi' ? 'only ' : '') + c.healthy + '</b><br>without</span></div>';
+    host.appendChild(card);
+    var bar = card.querySelector('.bar');
+    register(bar, function (host, w) {
+      var hgt = 30, svg = newSvg(bar, w, hgt, h.name + ': ' + c.prev.toFixed(1) + '% of ' + c.n + ' patients have heart disease, ' + c.healthy + ' do not.');
+      var ws = w * c.prev / 100;
+      S('rect', { x: 0, y: 0, width: w, height: hgt, rx: 6, fill: hatch(svg, h.color, h.light) }, svg);
+      S('rect', { x: 0, y: 0, width: ws, height: hgt, rx: 6, fill: h.color }, svg);
+      S('line', { x1: ws, y1: 0, x2: ws, y2: hgt, stroke: '#fff', 'stroke-width': 2 }, svg);
+      hit(svg, 0, 0, ws, hgt, '<b>' + h.name + '</b><br>' + c.sick + ' of ' + c.n + ' patients with heart disease (' + c.prev.toFixed(1) + '%)');
+      hit(svg, ws, 0, w - ws, hgt, '<b>' + h.name + '</b><br>' + c.healthy + ' of ' + c.n + ' patients without heart disease');
+    });
+  });
+}
+
+/* ---------- home tiles ---------- */
+function buildTiles() {
+  var host = document.getElementById('home-tiles');
+  [['f13', 'lr'], ['f13', 'rf'], ['c10', 'lr'], ['c10', 'rf']].forEach(function (p) {
+    var v = D.m.cle[p[0]][p[1]].auc;
+    var icon = p[0] === 'f13'
+      ? '<svg width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="6" fill="#2A5BD7"/></svg>'
+      : '<svg width="16" height="16" aria-hidden="true"><path d="M8 1.5L14.5 8L8 14.5L1.5 8Z" fill="#fff" stroke="#2A5BD7" stroke-width="2.2"/></svg>';
+    var d = document.createElement('div');
+    d.className = 'tile';
+    d.innerHTML = '<div class="lbl">' + icon + FS[p[0]] + ' · ' + p[1].toUpperCase() + '</div><div class="v">' + f3(v[0]) + '</div>' +
+      '<div class="lbl" style="font-weight:500">95% CI ' + f3(v[1]) + '–' + f3(v[2]) + '</div>';
+    host.appendChild(d);
+  });
+}
+
+/* ---------- (c) ROC-AUC per hospital ---------- */
+function drawAuc(host, w) {
+  var mdl = state.auc, narrow = w < 520;
+  var L = narrow ? 50 : 74, R = 52, pw = w - L - R, lo = 0.4, hi = 1.0;
+  var x = function (v) { return L + (v - lo) / (hi - lo) * pw; };
+  var top = 30, head = 24, sub = 28, gap = 14, gH = head + 2 * sub + gap;
+  var h = top + HOSP.length * gH + 40;
+  var svg = newSvg(host, w, h, 'ROC-AUC with 95% confidence intervals per hospital, ' + MODEL[mdl] + ', Full-13 and Core-10. Coin flip line at 0.5. Axis starts at 0.4.');
+  var axisBottom = h - 42;
+  for (var t = 4; t <= 10; t++) {
+    var v = t / 10, xx = x(v), st = { stroke: t === 5 ? INK : GRID, 'stroke-width': t === 5 ? 1.6 : 1, 'stroke-dasharray': t === 5 ? '5 4' : null };
+    /* grid only behind the data rows, so it never crosses the hospital headers */
+    S('line', Object.assign({ x1: xx, y1: top - 8, x2: xx, y2: top }, st), svg);
+    for (var gi = 0; gi < HOSP.length; gi++) {
+      var gy = top + gi * gH + head;
+      S('line', Object.assign({ x1: xx, y1: gy - 4, x2: xx, y2: gy + 2 * sub + 4 }, st), svg);
+    }
+    T(svg, xx, axisBottom + 16, v.toFixed(1), 't-s t-2', { 'text-anchor': 'middle' });
+  }
+  T(svg, L, h - 4, 'Axis starts at 0.4, not 0', 't-s t-2', { 'text-anchor': 'start' });
+  T(svg, x(0.5) + 5, 14, 'coin flip', 't-s t-b', { 'text-anchor': 'start' });
+  T(svg, x(1.0), 14, 'perfect', 't-s t-2', { 'text-anchor': 'end' });
+  HOSP.forEach(function (hp, i) {
+    var y0 = top + i * gH, g = S('g', null, svg);
+    swatch(g, 0, y0 + 5, hp.color);
+    var head1 = T(g, 18, y0 + 16, hp.name, 't-l t-b t-halo');
+    var ts = S('tspan', { 'class': 't-m t-2', dx: 8 }, head1);
+    ts.style.fontWeight = '400';
+    ts.textContent = hp.k === 'cle' ? 'home, cross-validated' : 'n = ' + D.cohort[hp.k].n;
+    ['f13', 'c10'].forEach(function (fs, j) {
+      var yc = y0 + head + j * sub + sub / 2, r = D.m[hp.k][fs][mdl], a = r.auc;
+      T(g, 18, yc + 4, narrow ? (fs === 'f13' ? 'F13' : 'C10') : FS[fs], 't-m t-2');
+      S('line', { x1: x(a[1]), y1: yc, x2: x(a[2]), y2: yc, stroke: hp.color, 'stroke-width': 2.5 }, g);
+      [a[1], a[2]].forEach(function (cv) { S('line', { x1: x(cv), y1: yc - 6, x2: x(cv), y2: yc + 6, stroke: hp.color, 'stroke-width': 2.5 }, g); });
+      mark(g, fs, x(a[0]), yc, hp.color);
+      T(g, w, yc + 5, f3(a[0]), 't-l t-b', { 'text-anchor': 'end' });
+      hit(g, 0, yc - sub / 2, w, sub, '<b>' + hp.name + '</b> · ' + FS[fs] + ' · ' + MODEL[mdl] + '<br>ROC-AUC ' + f3(a[0]) + '<br>95% CI ' + f3(a[1]) + ' to ' + f3(a[2]));
+    });
+  });
+}
+
+/* ---------- (c2) paired delta AUC ---------- */
+function drawDauc(host, w) {
+  var L = 44, R = 62, pw = w - L - R, lo = -0.15, hi = 0.18;
+  var x = function (v) { return L + (v - lo) / (hi - lo) * pw; };
+  var top = 30, head = 22, rowH = 24, gap = 10, gH = head + 2 * rowH + gap;
+  var h = top + HOSP.length * gH + 44;
+  var svg = newSvg(host, w, h, 'Paired difference in ROC-AUC, Core-10 minus Full-13, with 95% confidence intervals, for each hospital and both models.');
+  var axisBottom = h - 44;
+  [-0.1, 0, 0.1].forEach(function (v) {
+    S('line', { x1: x(v), y1: top - 8, x2: x(v), y2: axisBottom, stroke: v === 0 ? INK : GRID, 'stroke-width': v === 0 ? 1.6 : 1 }, svg);
+    T(svg, x(v), axisBottom + 18, v === 0 ? '0' : (v > 0 ? '+' : '') + minus(v.toFixed(1)), 't-s t-2', { 'text-anchor': 'middle' });
+  });
+  T(svg, x(0) - 6, 14, '← Full-13 better', 't-s t-b', { 'text-anchor': 'end' });
+  T(svg, x(0) + 6, 14, 'Core-10 better →', 't-s t-b', { 'text-anchor': 'start' });
+  T(svg, 0, h - 4, '* 95% CI excludes 0', 't-s t-2');
+  HOSP.forEach(function (hp, i) {
+    var y0 = top + i * gH, g = S('g', null, svg);
+    swatch(g, 0, y0 + 5, hp.color);
+    T(g, 18, y0 + 16, hp.name, 't-m t-b t-halo');
+    ['lr', 'rf'].forEach(function (mdl, j) {
+      var yc = y0 + head + j * rowH + rowH / 2, d = D.dauc[hp.k][mdl], clear = d[3];
+      T(g, 18, yc + 4, mdl.toUpperCase(), 't-s t-2');
+      S('line', { x1: x(d[1]), y1: yc, x2: x(d[2]), y2: yc, stroke: hp.color, 'stroke-width': clear ? 4 : 2.2 }, g);
+      [d[1], d[2]].forEach(function (cv) { S('line', { x1: x(cv), y1: yc - 5, x2: x(cv), y2: yc + 5, stroke: hp.color, 'stroke-width': clear ? 3 : 2.2 }, g); });
+      S('rect', { x: x(d[0]) - 5, y: yc - 5, width: 10, height: 10, fill: hp.color, stroke: '#fff', 'stroke-width': 1.5 }, g);
+      T(g, w, yc + 4, sgn3(d[0]) + (clear ? ' *' : ''), 't-m ' + (clear ? 't-b' : 't-sb t-2'), { 'text-anchor': 'end' });
+      hit(g, 0, yc - rowH / 2, w, rowH, '<b>' + hp.name + '</b> · ' + MODEL[mdl] + '<br>Core-10 minus Full-13: ' + sgn3(d[0]) +
+        '<br>95% CI ' + f3(d[1]) + ' to ' + f3(d[2]) + '<br>' + (clear ? 'CI excludes 0' : 'CI includes 0: no clear difference'));
+    });
+  });
+}
+
+/* ---------- (d) observed vs predicted risk (core visual) ---------- */
+function drawRisk(host, w) {
+  var mdl = state.risk, narrow = w < 520;
+  var L = narrow ? 20 : 74, R = 58, pw = w - L - R;
+  var x = function (v) { return L + v * pw; };
+  var top = 8, head = 22, lab = 18, sub = 30, gap = 16, gH = head + lab + 2 * sub + gap;
+  var h = top + HOSP.length * gH + 24;
+  var svg = newSvg(host, w, h, 'Share of patients with heart disease versus average predicted risk per hospital, ' + MODEL[mdl] + ', Full-13 and Core-10.');
+  var axisBottom = h - 24;
+  [0, 0.25, 0.5, 0.75, 1].forEach(function (v) {
+    S('line', { x1: x(v), y1: top, x2: x(v), y2: axisBottom, stroke: GRID, 'stroke-width': 1 }, svg);
+    T(svg, x(v), h - 6, Math.round(v * 100) + '%', 't-s t-2', { 'text-anchor': 'middle' });
+  });
+  HOSP.forEach(function (hp, i) {
+    var y0 = top + i * gH, g = S('g', null, svg), prev = D.cohort[hp.k].prev / 100;
+    swatch(g, 0, y0 + 5, hp.color);
+    var hd = T(g, 18, y0 + 16, hp.name, 't-l t-b t-halo');
+    var ts = S('tspan', { 'class': 't-m t-2', dx: 8 }, hd); ts.style.fontWeight = '400';
+    ts.textContent = D.cohort[hp.k].prev.toFixed(1) + '% sick';
+    var ly = y0 + head + lab - 4, xo = x(prev);
+    var lx = Math.max(L + 62, Math.min(w - 62, xo));
+    T(g, lx, ly, 'actually sick ' + D.cohort[hp.k].prev.toFixed(1) + '%', 't-s t-b t-halo', { 'text-anchor': 'middle' });
+    var yTop = y0 + head + lab, yBot = yTop + 2 * sub;
+    var rows = [];
+    ['f13', 'c10'].forEach(function (fs, j) {
+      var yc = yTop + j * sub + sub / 2, r = D.m[hp.k][fs][mdl];
+      if (!narrow) T(g, 18, yc + 4, FS[fs], 't-m t-2');
+      var x1 = Math.min(x(r.risk), xo), x2 = Math.max(x(r.risk), xo);
+      S('rect', { x: x1, y: yc - 7, width: x2 - x1, height: 14, rx: 3, fill: hp.color, opacity: 0.22 }, g);
+      var gp = r.gap * 100;
+      if (x2 - x1 > 66) T(g, (x1 + x2) / 2, yc + 4, minus((gp > 0 ? '+' : '') + gp.toFixed(1)) + ' pts', 't-s t-b', { 'text-anchor': 'middle' });
+      rows.push([fs, yc, r]);
+    });
+    S('line', { x1: xo, y1: yTop - 2, x2: xo, y2: yBot + 2, stroke: INK, 'stroke-width': 3.5 }, g);
+    rows.forEach(function (row) {
+      var fs = row[0], yc = row[1], r = row[2];
+      mark(g, fs, x(r.risk), yc, hp.color, 7.5);
+      T(g, w, yc + 5, pct1(r.risk), 't-l t-b', { 'text-anchor': 'end' });
+      var gp = r.gap * 100;
+      hit(g, 0, yc - sub / 2, w, sub, '<b>' + hp.name + '</b> · ' + FS[fs] + ' · ' + MODEL[mdl] +
+        '<br>Average predicted risk: ' + pct1(r.risk) + '<br>Actually sick: ' + D.cohort[hp.k].prev.toFixed(1) + '%' +
+        '<br>Gap: ' + minus((gp > 0 ? '+' : '') + gp.toFixed(1)) + ' percentage points' + (hp.k === 'swi' ? '<br>Only 8 healthy patients: very uncertain' : ''));
+    });
+  });
+}
+
+/* ---------- (b) missing tests heatmap ---------- */
+function rampColor(p) {
+  var a = [244, 241, 250], b = [45, 27, 105], t = p / 100;
+  var c = a.map(function (v, i) { return Math.round(v + (b[i] - v) * Math.pow(t, 0.85)); });
+  return 'rgb(' + c.join(',') + ')';
+}
+function drawMiss(host, w) {
+  var narrow = w < 460;
+  var feats = ['ca', 'thal', 'slope', 'chol'];
+  var L = narrow ? 106 : 150, gapCol = 10, cw = Math.min(150, (w - L - gapCol) / 4), cellH = narrow ? 46 : 52;
+  var top = 50, h = top + HOSP.length * (cellH + 4) + 4;
+  var svg = newSvg(host, w, h, 'Share of patients with missing ca, thal, slope and chol, per hospital.');
+  var cx = function (j) { return L + j * cw + (j === 3 ? gapCol : 0); };
+  // group brackets
+  S('line', { x1: cx(0) + 3, y1: 10, x2: cx(2) + cw - 3, y2: 10, stroke: INK, 'stroke-width': 2 }, svg);
+  T(svg, (cx(0) + cx(2) + cw) / 2, 24, narrow ? 'Full-13 only' : 'Only in Full-13 (dropped by Core-10)', 't-s t-b', { 'text-anchor': 'middle' });
+  S('line', { x1: cx(3) + 3, y1: 10, x2: cx(3) + cw - 3, y2: 10, stroke: AXIS, 'stroke-width': 2 }, svg);
+  T(svg, cx(3) + cw / 2, 24, 'both sets', 't-s t-2', { 'text-anchor': 'middle' });
+  feats.forEach(function (f, j) { T(svg, cx(j) + cw / 2, 44, f, 't-l t-b', { 'text-anchor': 'middle' }); });
+  HOSP.forEach(function (hp, i) {
+    var y = top + i * (cellH + 4), g = S('g', null, svg);
+    swatch(g, 0, y + cellH / 2 - 6, hp.color);
+    if (narrow && hp.k === 'va') { T(g, 18, y + cellH / 2 - 3, 'Long Beach', 't-m t-b'); T(g, 18, y + cellH / 2 + 12, 'VA', 't-m t-b'); }
+    else T(g, 18, y + cellH / 2 + 5, hp.name, 't-m t-b');
+    feats.forEach(function (f, j) {
+      var p = D.miss[hp.k][f];
+      S('rect', { x: cx(j) + 2, y: y, width: cw - 4, height: cellH, rx: 6, fill: rampColor(p), stroke: 'rgba(22,17,43,.12)' }, g);
+      T(g, cx(j) + cw / 2, y + cellH / 2 + 5, pctNum(p), (narrow ? 't-m' : 't-l') + ' t-b' + (p > 45 ? ' t-w' : ''), { 'text-anchor': 'middle' });
+      hit(g, cx(j) + 2, y, cw - 4, cellH, '<b>' + hp.name + '</b><br>' + f + ' missing for ' + pctNum(p) + ' of patients');
+    });
+  });
+}
+
+/* ---------- (f) masking experiment ---------- */
+function drawMask(host, w) {
+  var mdl = state.mask, d = D.mask[mdl], col = '#2A5BD7';
+  var rows = [
+    ['risk', 'Average predicted risk', 'what the model expects on average'],
+    ['sens', 'Sensitivity', 'share of sick patients flagged'],
+    ['spec', 'Specificity', 'share of healthy patients cleared'],
+    ['auc', 'ROC-AUC', 'ranking quality']
+  ];
+  var L = 10, R = 14, pw = w - L - R, x = function (v) { return L + v * pw; };
+  var rowH = 78, top = 4, h = top + rows.length * rowH + 22;
+  var svg = newSvg(host, w, h, 'Masking test in Cleveland, ' + MODEL[mdl] + ': change in average predicted risk, sensitivity, specificity and ROC-AUC when ca, thal and slope are hidden.');
+  var defs = S('defs', null, svg), mid = 'ar' + (++uid);
+  var mk = S('marker', { id: mid, viewBox: '0 0 10 10', refX: 8, refY: 5, markerWidth: 6, markerHeight: 6, orient: 'auto-start-reverse' }, defs);
+  S('path', { d: 'M0 0L10 5L0 10Z', fill: col }, mk);
+  [0, 0.25, 0.5, 0.75, 1].forEach(function (v) {
+    S('line', { x1: x(v), y1: top + 30, x2: x(v), y2: h - 22, stroke: GRID }, svg);
+    T(svg, x(v), h - 6, v === 0 ? '0' : v === 1 ? '1' : v.toFixed(2).replace(/^0/, ''), 't-s t-2', { 'text-anchor': 'middle' });
+  });
+  rows.forEach(function (r, i) {
+    var y0 = top + i * rowH, g = S('g', null, svg), a = d.asis[r[0]], b = d.masked[r[0]];
+    T(g, 0, y0 + 16, r[1], 't-l t-b');
+    T(g, w, y0 + 16, f3(a) + ' → ' + f3(b), 't-l t-b', { 'text-anchor': 'end' });
+    T(g, 0, y0 + 33, r[2], 't-s t-2');
+    var yc = y0 + 54;
+    S('line', { x1: x(0), y1: yc, x2: x(1), y2: yc, stroke: GRID, 'stroke-width': 6, 'stroke-linecap': 'round' }, g);
+    if (r[0] === 'risk') {
+      S('line', { x1: x(D.mask.prev), y1: yc - 13, x2: x(D.mask.prev), y2: yc + 13, stroke: INK, 'stroke-width': 3 }, g);
+    }
+    var dir = b > a ? 1 : -1, gapPx = Math.abs(x(b) - x(a));
+    if (gapPx > 20) S('line', { x1: x(a) + dir * 9, y1: yc, x2: x(b) - dir * 10, y2: yc, stroke: col, 'stroke-width': 2.5, 'marker-end': 'url(#' + mid + ')' }, g);
+    S('circle', { cx: x(a), cy: yc, r: 7, fill: col, stroke: '#fff', 'stroke-width': 2 }, g);
+    S('circle', { cx: x(b), cy: yc, r: 6.5, fill: '#fff', stroke: col, 'stroke-width': 2.6 }, g);
+    hit(g, 0, y0, w, rowH, '<b>' + r[1] + '</b> · ' + MODEL[mdl] + '<br>All tests as recorded: ' + f3(a) + '<br>ca, thal, slope hidden: ' + f3(b) +
+      (r[0] === 'risk' ? '<br>Actual share sick: ' + f3(D.mask.prev) : ''));
+  });
+}
+
+/* ---------- (e) VA sensitivity / specificity trade-off ---------- */
+function drawVa(host, w) {
+  var mdl = state.va, col = '#DB6A00';
+  var side = w < 460 ? 92 : 150;
+  var xl = side, xr = w - side;
+  var top = 40, bot = 16, h = 320, ph = h - top - bot;
+  var y = function (v) { return top + (1 - v) * ph; };
+  var svg = newSvg(host, w, h, 'Long Beach VA, ' + MODEL[mdl] + ': sensitivity and specificity for Full-13 and Core-10.');
+  [0, 0.25, 0.5, 0.75, 1].forEach(function (v) {
+    S('line', { x1: xl, y1: y(v), x2: xr, y2: y(v), stroke: GRID }, svg);
+    T(svg, (xl + xr) / 2, y(v) - 4, Math.round(v * 100) + '%', 't-s t-2 t-halo', { 'text-anchor': 'middle' });
+  });
+  S('line', { x1: xl, y1: top - 6, x2: xl, y2: h - bot, stroke: AXIS }, svg);
+  S('line', { x1: xr, y1: top - 6, x2: xr, y2: h - bot, stroke: AXIS }, svg);
+  T(svg, xl, 18, 'Full-13', 't-l t-b', { 'text-anchor': 'middle' });
+  T(svg, xr, 18, 'Core-10', 't-l t-b', { 'text-anchor': 'middle' });
+  var a = D.m.va.f13[mdl], b = D.m.va.c10[mdl], ca = D.vaCounts.f13[mdl], cb = D.vaCounts.c10[mdl];
+  var series = [
+    { key: 'sens', name: 'sensitivity', who: 'sick patients flagged', color: col, dash: null, shape: 'c' },
+    { key: 'spec', name: 'specificity', who: 'healthy patients cleared', color: INK, dash: '7 5', shape: 's' }
+  ];
+  // label placement with simple collision nudging
+  function place(vals) {
+    var p = vals.map(function (v) { return y(v); });
+    if (Math.abs(p[0] - p[1]) < 38) { var m = (p[0] + p[1]) / 2, s = p[0] < p[1] ? -1 : 1; p[0] = m + s * 19; p[1] = m - s * 19; }
+    return p;
+  }
+  var lp = place([a.sens, a.spec]), rp = place([b.sens, b.spec]);
+  series.forEach(function (s, i) {
+    var g = S('g', null, svg), va = a[s.key], vb = b[s.key];
+    S('line', { x1: xl, y1: y(va), x2: xr, y2: y(vb), stroke: s.color, 'stroke-width': 3, 'stroke-dasharray': s.dash }, g);
+    [[xl, va, ca[s.key], 'Full-13'], [xr, vb, cb[s.key], 'Core-10']].forEach(function (pt) {
+      if (s.shape === 'c') S('circle', { cx: pt[0], cy: y(pt[1]), r: 8, fill: s.color, stroke: '#fff', 'stroke-width': 2 }, g);
+      else S('rect', { x: pt[0] - 7, y: y(pt[1]) - 7, width: 14, height: 14, fill: s.color, stroke: '#fff', 'stroke-width': 2 }, g);
+    });
+    T(g, xl - 14, lp[i] + 2, pct0(va), 't-xl t-b', { 'text-anchor': 'end' });
+    T(g, xl - 14, lp[i] + 17, s.name, 't-s t-2', { 'text-anchor': 'end' });
+    T(g, xr + 14, rp[i] + 2, pct0(vb), 't-xl t-b', { 'text-anchor': 'start' });
+    T(g, xr + 14, rp[i] + 17, s.name, 't-s t-2', { 'text-anchor': 'start' });
+    [[xl, va, ca[s.key], 'Full-13'], [xr, vb, cb[s.key], 'Core-10']].forEach(function (pt) {
+      var hw = 22;
+      var c = S('circle', { cx: pt[0], cy: y(pt[1]), r: hw, fill: 'transparent', 'class': 'hit',
+        'data-tip': '<b>Long Beach VA</b> · ' + pt[3] + ' · ' + MODEL[mdl] + '<br>' + s.name.charAt(0).toUpperCase() + s.name.slice(1) + ': ' + f3(pt[1]) +
+          '<br>' + pt[2][0] + ' of ' + pt[2][1] + ' ' + s.who }, g);
+    });
+  });
+  document.getElementById('va-risk').innerHTML = 'Average predicted risk in VA (' + MODEL[mdl] + '): <b>' + pct1(a.risk) + '</b> with Full-13 → <b>' + pct1(b.risk) +
+    '</b> with Core-10. Actually sick: <b>' + D.cohort.va.prev.toFixed(1) + '%</b>.';
+  var dd = D.dauc.va[mdl];
+  document.getElementById('va-howto').innerHTML = '<b>How to read this:</b> left is Full-13, right is Core-10, both applied to the same 200 VA patients. ' +
+    (mdl === 'lr'
+      ? 'With logistic regression, Core-10 also ranks a little better (ROC-AUC difference ' + sgn3(dd[0]) + ', 95% CI ' + f3(dd[1]) + ' to ' + f3(dd[2]) + '), but most of the change in sensitivity and specificity comes from the average predicted risk rising from ' + pct1(a.risk) + ' to ' + pct1(b.risk) + '.'
+      : 'With random forest, the ROC-AUC difference is ' + sgn3(dd[0]) + ' (95% CI ' + f3(dd[1]) + ' to ' + f3(dd[2]) + ', which includes 0), so the change in sensitivity and specificity comes mainly from the average predicted risk rising from ' + pct1(a.risk) + ' to ' + pct1(b.risk) + '.');
+}
+
+/* ---------- (g) accuracy trap ---------- */
+function drawWaffle(host, w) {
+  var c = D.cohort.swi, step = Math.max(17, Math.min(28, w / 19)), cols = Math.max(10, Math.min(25, Math.floor(w / step)));
+  var rows = Math.ceil(c.n / cols), h = rows * step + 4;
+  var svg = newSvg(host, w, h, 'Switzerland: 123 patients, 115 with heart disease and 8 without.');
+  for (var i = 0; i < c.n; i++) {
+    var cx = (i % cols) * step + step / 2, cy = Math.floor(i / cols) * step + step / 2;
+    if (i < c.sick) S('circle', { cx: cx, cy: cy, r: step * 0.36, fill: '#C13CA0' }, svg);
+    else S('rect', { x: cx - step * 0.3, y: cy - step * 0.3, width: step * 0.6, height: step * 0.6, fill: '#fff', stroke: INK, 'stroke-width': 2.4 }, svg);
+  }
+  hit(svg, 0, 0, w, h, '<b>Switzerland</b><br>' + c.sick + ' of ' + c.n + ' with heart disease (' + c.prev.toFixed(1) + '%)<br>' + c.healthy + ' without');
+}
+function drawAcc(host, w) {
+  var col = '#C13CA0';
+  var items = [
+    { label: 'Say “everyone is sick”', v: D.swiBaseline, kind: 'base' },
+    { label: 'Core-10 · LR', v: D.m.swi.c10.lr.acc, kind: 'c10' },
+    { label: 'Core-10 · RF', v: D.m.swi.c10.rf.acc, kind: 'c10' },
+    { label: 'Full-13 · LR', v: D.m.swi.f13.lr.acc, kind: 'f13' },
+    { label: 'Full-13 · RF', v: D.m.swi.f13.rf.acc, kind: 'f13' }
+  ];
+  var R = 58, pw = w - R, rowH = 46, h = items.length * rowH + 4;
+  var svg = newSvg(host, w, h, 'Accuracy in Switzerland: always saying everyone is sick scores 93.5%, more than every model (52.0% to 75.6%).');
+  var hp = hatch(svg, col, '#F6E3F0');
+  [0.25, 0.5, 0.75, 1].forEach(function (v) { S('line', { x1: v * pw, y1: 0, x2: v * pw, y2: h, stroke: GRID }, svg); });
+  items.forEach(function (it, i) {
+    var y0 = i * rowH, g = S('g', null, svg), bw = it.v * pw;
+    T(g, 0, y0 + 14, it.label, 't-m ' + (it.kind === 'base' ? 't-b' : 't-sb'));
+    var fill = it.kind === 'base' ? INK : it.kind === 'f13' ? col : hp;
+    S('rect', { x: 0, y: y0 + 20, width: bw, height: 18, rx: 4, fill: fill, stroke: it.kind === 'c10' ? col : 'none', 'stroke-width': 1.5 }, g);
+    T(g, bw + 6, y0 + 34, pct1(it.v), 't-l t-b');
+    hit(g, 0, y0, w, rowH, '<b>' + it.label + '</b><br>Accuracy in Switzerland: ' + pct1(it.v));
+  });
+}
+
+/* ---------- tables (keyboard / screen-reader friendly view of the numbers) ---------- */
+function table(id, head, rows, caption) {
+  var html = '<table><thead><tr>' + head.map(function (h) { return '<th scope="col">' + h + '</th>'; }).join('') + '</tr></thead><tbody>' +
+    rows.map(function (r) { return '<tr>' + r.map(function (c, i) { return i === 0 ? '<th scope="row">' + c + '</th>' : '<td class="n">' + c + '</td>'; }).join('') + '</tr>'; }).join('') +
+    '</tbody></table>';
+  var box = document.getElementById(id);
+  box.innerHTML = html;
+  if (caption) box.insertAdjacentHTML('afterend', '<p class="howto">' + caption + '</p>');
+}
+function buildTables() {
+  var r1 = [], r2 = [];
+  HOSP.forEach(function (hp) {
+    ['f13', 'c10'].forEach(function (fs) {
+      ['lr', 'rf'].forEach(function (m) {
+        var r = D.m[hp.k][fs][m];
+        r1.push([hp.name + ', ' + FS[fs] + ', ' + m.toUpperCase(), f3(r.auc[0]), f3(r.auc[1]) + '–' + f3(r.auc[2]),
+          fs === 'c10' ? sgn3(D.dauc[hp.k][m][0]) + ' (' + f3(D.dauc[hp.k][m][1]) + ' to ' + f3(D.dauc[hp.k][m][2]) + ')' : '']);
+        r2.push([hp.name + ', ' + FS[fs] + ', ' + m.toUpperCase(), D.cohort[hp.k].prev.toFixed(1) + '%', pct1(r.risk),
+          minus(((r.gap > 0 ? '+' : '') + (r.gap * 100).toFixed(1))), f2(D.citl[hp.k][fs][m])]);
+      });
+    });
+  });
+  table('tbl-auc', ['Hospital, feature set, model', 'ROC-AUC', '95% CI', 'Core-10 minus Full-13 (95% CI)'], r1,
+    'Cleveland values are 5-fold cross-validated. Paired differences are post-hoc. Sources: external_validation_metrics.csv, posthoc_delta_auc.csv.');
+  table('tbl-risk', ['Hospital, feature set, model', 'Actually sick', 'Avg. predicted risk', 'Gap (pts)', 'Calibration intercept'], r2,
+    'Calibration intercept (post-hoc): 0 is ideal, positive means the model predicts too little risk. Switzerland has only 8 healthy patients. Sources: external_validation_metrics.csv, cohort_summary.csv, posthoc_calibration.csv.');
+  var r3 = [];
+  ['lr', 'rf'].forEach(function (m) {
+    [['risk', 'Average predicted risk'], ['sens', 'Sensitivity'], ['spec', 'Specificity'], ['auc', 'ROC-AUC']].forEach(function (k) {
+      r3.push([MODEL[m] + ': ' + k[1], f3(D.mask[m].asis[k[0]]), f3(D.mask[m].masked[k[0]])]);
+    });
+  });
+  table('tbl-mask', ['Full-13 model, Cleveland', 'All tests as recorded', 'ca, thal, slope hidden'], r3,
+    'Actual share sick: ' + f3(D.mask.prev) + '. Post-hoc check. Source: posthoc_masking.csv.');
+  var r4 = [];
+  ['lr', 'rf'].forEach(function (m) {
+    ['f13', 'c10'].forEach(function (fs) {
+      var r = D.m.va[fs][m], c = D.vaCounts[fs][m];
+      r4.push([FS[fs] + ', ' + m.toUpperCase(), f3(r.sens) + ' (' + c.sens[0] + '/' + c.sens[1] + ')', f3(r.spec) + ' (' + c.spec[0] + '/' + c.spec[1] + ')', pct1(r.risk), f3(r.auc[0])]);
+    });
+  });
+  table('tbl-va', ['Long Beach VA', 'Sensitivity', 'Specificity', 'Avg. predicted risk', 'ROC-AUC'], r4,
+    'Actually sick: ' + D.cohort.va.prev.toFixed(1) + '%. Sources: external_validation_metrics.csv, posthoc_clopper_pearson.csv.');
+}
+
+/* ---------- registry, resize, toggles ---------- */
+var registry = [];
+function register(host, fn, key) {
+  var item = { host: host, fn: fn, key: key, w: 0 };
+  registry.push(item);
+  render(item, true);
+}
+function render(item, force) {
+  var w = Math.floor(item.host.clientWidth);
+  if (!w || (!force && w === item.w)) return;
+  item.w = w;
+  item.fn(item.host, w);
+}
+var ro = window.ResizeObserver ? new ResizeObserver(function () { registry.forEach(function (it) { render(it, false); }); }) : null;
+function observe() { registry.forEach(function (it) { if (ro) ro.observe(it.host); }); }
+if (!ro) window.addEventListener('resize', function () { registry.forEach(function (it) { render(it, false); }); });
+
+document.querySelectorAll('.toggle').forEach(function (tg) {
+  tg.addEventListener('click', function (e) {
+    var b = e.target.closest('button'); if (!b) return;
+    var key = tg.getAttribute('data-key');
+    state[key] = b.getAttribute('data-model');
+    tg.querySelectorAll('button').forEach(function (x) { x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); });
+    registry.forEach(function (it) { if (it.key === key) render(it, true); });
+  });
+});
+
+/* ---------- reveal on scroll ---------- */
+function reveal() {
+  var els = document.querySelectorAll('.reveal');
+  var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (reduce || !('IntersectionObserver' in window)) { els.forEach(function (e) { e.classList.add('in'); }); return; }
+  var io = new IntersectionObserver(function (entries) {
+    entries.forEach(function (en) { if (en.isIntersecting) { en.target.classList.add('in'); io.unobserve(en.target); } });
+  }, { rootMargin: '0px 0px -8% 0px', threshold: 0.05 });
+  els.forEach(function (e) { io.observe(e); });
+  /* fallback for fast jumps: reveal anything already above the bottom of the viewport */
+  var ticking = false;
+  window.addEventListener('scroll', function () {
+    if (ticking) return; ticking = true;
+    requestAnimationFrame(function () {
+      ticking = false;
+      els.forEach(function (e) { if (!e.classList.contains('in') && e.getBoundingClientRect().top < window.innerHeight) e.classList.add('in'); });
+    });
+  }, { passive: true });
+}
+
+/* ---------- boot ---------- */
+buildCards();
+buildTiles();
+register(document.getElementById('chart-auc'), drawAuc, 'auc');
+register(document.getElementById('chart-dauc'), drawDauc);
+register(document.getElementById('chart-risk'), drawRisk, 'risk');
+register(document.getElementById('chart-miss'), drawMiss);
+register(document.getElementById('chart-mask'), drawMask, 'mask');
+register(document.getElementById('chart-va'), drawVa, 'va');
+register(document.getElementById('chart-waffle'), drawWaffle);
+register(document.getElementById('chart-acc'), drawAcc);
+buildTables();
+observe();
+reveal();
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { registry.forEach(function (it) { render(it, true); }); });
+})();
+</script>
+</body>
+</html>

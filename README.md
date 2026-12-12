@@ -1,5 +1,7 @@
 # Cross-Hospital External Validation of Heart Disease Prediction
 
+**Interactive results page:** https://caramiarosien.github.io/Heart-Disease-Prediction/
+
 I trained heart disease models on one hospital (Cleveland, 303 patients) and tested them unchanged on three others (Hungary, Switzerland, Long Beach VA). The models still ranked patients well in Hungary but less well in Switzerland and VA, and the standard 13-feature models underestimated risk at all three. Dropping three tests that the other hospitals rarely recorded changed ranking little; it mainly raised predicted risk, which traded specificity for sensitivity.
 
 ![Shift diagnostics](results/figures/fig3_shift_diagnostics.png)
